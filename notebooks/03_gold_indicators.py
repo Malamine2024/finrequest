@@ -3,7 +3,7 @@
 # MAGIC # 03 — Gold : indicateurs financiers annuels
 # MAGIC
 # MAGIC À partir de `finrequest_silver.xbrl_facts`, construit une ligne par entreprise,
-# MAGIC exercice et indicateur (`config/indicators.yml`) :
+# MAGIC exercice et indicateur (`src/finrequest/data/indicators.yml`) :
 # MAGIC
 # MAGIC - `finrequest_gold.annual_indicators` : la table que liront Snowflake, dbt et Power BI ;
 # MAGIC - `finrequest_gold.indicator_coverage` : la part des exercices qui ont chaque indicateur ;
@@ -12,9 +12,9 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC Le code de FinRequest est installé comme un paquet Python, directement depuis
-# MAGIC GitHub (branche `main`). Une modification de `src/` doit donc être poussée
-# MAGIC sur GitHub (`git push`) avant d'être visible ici.
+# MAGIC Le code et la configuration de FinRequest sont installés comme un paquet Python,
+# MAGIC directement depuis GitHub (branche `main`). Une modification de `src/` doit donc
+# MAGIC être poussée sur GitHub (`git push`) avant d'être visible ici.
 
 # COMMAND ----------
 
@@ -23,11 +23,7 @@
 # COMMAND ----------
 
 import json
-import os
 from pathlib import Path
-
-# Les fichiers de configuration (entreprises, indicateurs) sont lus dans le Git folder.
-os.environ["FINREQUEST_CONFIG_DIR"] = os.path.abspath("../config")
 
 import pandas as pd
 from pyspark.sql import functions as F

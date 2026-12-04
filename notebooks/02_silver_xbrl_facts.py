@@ -3,7 +3,7 @@
 # MAGIC # 02 — Silver : faits XBRL nettoyés
 # MAGIC
 # MAGIC 1. Lit, pour chaque entreprise, le fichier bronze le plus récent.
-# MAGIC 2. Aplatit le JSON en une ligne par fait, en gardant les concepts de `config/indicators.yml`.
+# MAGIC 2. Aplatit le JSON en une ligne par fait, en gardant les concepts de `src/finrequest/data/indicators.yml`.
 # MAGIC 3. Déduplique : un fait redéclaré dans plusieurs dépôts garde sa déclaration la plus récente.
 # MAGIC 4. Lance les contrôles de qualité, les consigne dans `finrequest_silver.quality_checks`,
 # MAGIC    et arrête le pipeline si un contrôle bloquant échoue.
@@ -12,9 +12,9 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC Le code de FinRequest est installé comme un paquet Python, directement depuis
-# MAGIC GitHub (branche `main`). Une modification de `src/` doit donc être poussée
-# MAGIC sur GitHub (`git push`) avant d'être visible ici.
+# MAGIC Le code et la configuration de FinRequest sont installés comme un paquet Python,
+# MAGIC directement depuis GitHub (branche `main`). Une modification de `src/` doit donc
+# MAGIC être poussée sur GitHub (`git push`) avant d'être visible ici.
 
 # COMMAND ----------
 
@@ -23,13 +23,9 @@
 # COMMAND ----------
 
 import json
-import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-
-# Les fichiers de configuration (entreprises, indicateurs) sont lus dans le Git folder.
-os.environ["FINREQUEST_CONFIG_DIR"] = os.path.abspath("../config")
 
 import pandas as pd
 from pyspark.sql import functions as F

@@ -13,7 +13,7 @@ Règles :
   quelques semaines après la fin d'exercice ; on les rattache à la fin
   d'exercice qui précède, dans un délai de 120 jours.
 - Plusieurs concepts XBRL possibles : on prend le premier disponible, dans
-  l'ordre de préférence de config/indicators.yml, et on garde la trace du
+  l'ordre de préférence de data/indicators.yml, et on garde la trace du
   concept retenu.
 """
 
