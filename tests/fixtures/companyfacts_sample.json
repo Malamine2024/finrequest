@@ -1,0 +1,54 @@
+{
+  "cik": 1234567,
+  "entityName": "EXEMPLE BANCORP",
+  "facts": {
+    "dei": {
+      "EntityCommonStockSharesOutstanding": {
+        "label": "Entity Common Stock, Shares Outstanding",
+        "units": {
+          "shares": [
+            {"end": "2024-01-31", "val": 2900000000, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20", "frame": "CY2024Q1I"}
+          ]
+        }
+      }
+    },
+    "us-gaap": {
+      "Assets": {
+        "label": "Assets",
+        "units": {
+          "USD": [
+            {"end": "2022-12-31", "val": 3665743000000, "accn": "0001234567-23-000008", "fy": 2022, "fp": "FY", "form": "10-K", "filed": "2023-02-21"},
+            {"end": "2022-12-31", "val": 3665743000000, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20", "frame": "CY2022Q4I"},
+            {"end": "2023-12-31", "val": 3875393000000, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20", "frame": "CY2023Q4I"}
+          ]
+        }
+      },
+      "NetIncomeLoss": {
+        "label": "Net Income (Loss) Attributable to Parent",
+        "units": {
+          "USD": [
+            {"start": "2022-01-01", "end": "2022-12-31", "val": 37676000000, "accn": "0001234567-23-000008", "fy": 2022, "fp": "FY", "form": "10-K", "filed": "2023-02-21"},
+            {"start": "2022-01-01", "end": "2022-12-31", "val": 37676000000, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20", "frame": "CY2022"},
+            {"start": "2023-01-01", "end": "2023-12-31", "val": 49552000000, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20", "frame": "CY2023"}
+          ]
+        }
+      },
+      "EarningsPerShareBasic": {
+        "label": "Earnings Per Share, Basic",
+        "units": {
+          "USD/shares": [
+            {"start": "2023-01-01", "end": "2023-12-31", "val": 16.25, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20", "frame": "CY2023"}
+          ]
+        }
+      },
+      "OtherAssetsNoncurrent": {
+        "label": "Other Assets, Noncurrent",
+        "units": {
+          "USD": [
+            {"end": "2023-12-31", "val": 12000000000, "accn": "0001234567-24-000010", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20"}
+          ]
+        }
+      }
+    }
+  }
+}
