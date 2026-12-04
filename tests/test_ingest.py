@@ -30,3 +30,10 @@ def test_ingest_writes_files_and_logs_errors(tmp_path):
     assert path.as_posix().endswith("xbrl/cik=0000019617/ingest_date=2026-12-01/companyfacts.json")
     assert json.loads(path.read_text())["cik"] == 19617
     assert log[0]["bytes"] == len(path.read_text())
+
+
+def test_cik_from_config_overrides_lookup(tmp_path):
+    companies = [{"ticker": "BNY", "sector": "bank", "cik": 19617}]
+    log = ingest_companies(FakeClient(), companies, tmp_path, date(2026, 12, 1))
+    assert log[0]["status"] == "ok"
+    assert log[0]["cik"] == 19617

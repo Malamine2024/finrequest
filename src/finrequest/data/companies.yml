@@ -1,5 +1,6 @@
 # Entreprises suivies : banques et assureurs américains qui déposent en XBRL us-gaap.
-# Le CIK (identifiant SEC) est retrouvé automatiquement à partir du symbole.
+# Le CIK (identifiant SEC) est retrouvé automatiquement à partir du symbole ;
+# on peut aussi l'indiquer soi-même (clé cik), ce qui a priorité.
 # Les banques canadiennes déposent des 40-F en IFRS : à traiter plus tard, à part.
 companies:
   # Banques
@@ -14,7 +15,7 @@ companies:
   - {ticker: TFC, sector: bank}
   - {ticker: COF, sector: bank}
   - {ticker: SCHW, sector: bank}
-  - {ticker: BK, sector: bank}
+  - {ticker: BK, sector: bank, cik: 1390777}  # BNY : symbole absent de la table de la SEC
   - {ticker: STT, sector: bank}
   - {ticker: AXP, sector: bank}
   - {ticker: FITB, sector: bank}
