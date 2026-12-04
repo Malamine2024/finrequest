@@ -35,13 +35,13 @@ SEC EDGAR (API companyfacts)
 
 **Qualité.** Chaque exécution consigne ses contrôles (valeurs manquantes, dates incohérentes, doublons, actif négatif…). Un contrôle bloquant en échec arrête le pipeline avant d'écrire la table.
 
-**Couche gold.** Les entreprises n'emploient pas toutes le même concept XBRL pour un même indicateur : une banque déclare `Revenues`, une autre `RevenuesNetOfInterestExpense`. Pour chaque entreprise et chaque exercice, la couche gold prend le premier concept disponible dans l'ordre de `config/indicators.yml` et garde la trace du concept retenu. Les exercices sont repérés par les faits d'une durée d'environ un an ; les valeurs trimestrielles sont écartées. Deux contrôles aident à ajuster la configuration : la **couverture** de chaque indicateur, et l'**identité comptable** actif = passif + capitaux propres.
+**Couche gold.** Les entreprises n'emploient pas toutes le même concept XBRL pour un même indicateur : une banque déclare `Revenues`, une autre `RevenuesNetOfInterestExpense`. Pour chaque entreprise et chaque exercice, la couche gold prend le premier concept disponible dans l'ordre de `src/finrequest/data/indicators.yml` et garde la trace du concept retenu. Les exercices sont repérés par les faits d'une durée d'environ un an ; les valeurs trimestrielles sont écartées. Deux contrôles aident à ajuster la configuration : la **couverture** de chaque indicateur, et l'**identité comptable** actif = passif + capitaux propres.
 
 ## Structure
 
 ```
-config/        entreprises suivies (30 banques et assureurs) et indicateurs → concepts XBRL
 src/finrequest/
+  data/        entreprises suivies (30 banques et assureurs) et indicateurs → concepts XBRL
   edgar.py     client SEC : User-Agent obligatoire, limite de débit, nouvelles tentatives
   ingest.py    ingestion bronze, journal par entreprise
   flatten.py   JSON companyfacts → lignes tabulaires
@@ -71,7 +71,7 @@ Créez un dépôt `finrequest`, poussez le code : l'onglet **Actions** lance `ru
 ### 3. Sur Databricks Free Edition
 
 1. **Workspace → Create → Git folder**, puis collez l'URL du dépôt GitHub.
-   Les notebooks installent le code de `src/` comme un paquet Python, directement depuis GitHub (`%pip install` de la branche `main`). Une modification du code doit donc être poussée sur GitHub avant d'être visible dans Databricks ; la configuration (`config/`) est lue dans le Git folder.
+   Les notebooks installent le code de `src/` comme un paquet Python, directement depuis GitHub (`%pip install` de la branche `main`). Une modification du code doit donc être poussée sur GitHub avant d'être visible dans Databricks ; la configuration (`src/finrequest/data/`) est livrée avec le paquet. Les notebooks ne lisent ainsi aucun fichier du Git folder, dont la lecture s'est révélée peu fiable sur le calcul serverless.
 2. Ouvrez `notebooks/00_setup` et exécutez-le : il crée les schémas `finrequest_bronze`, `finrequest_silver`, `finrequest_gold` et le volume `raw`.
 3. Ouvrez `notebooks/01_bronze_ingest_xbrl`, renseignez le widget **User-Agent** (« Prénom Nom courriel@exemple.com », exigé par la SEC). Commencez avec `limit = 3`, puis videz-le pour les 30 entreprises.
 4. Exécutez `notebooks/02_silver_xbrl_facts`, puis `notebooks/03_gold_indicators`.
@@ -98,7 +98,7 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 
 ## Prochaines étapes (phase A, suite)
 
-- [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`config/indicators.yml`)
+- [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`src/finrequest/data/indicators.yml`)
 - [x] Job décrit en code (Databricks Asset Bundle)
 - [ ] Extraction des mêmes indicateurs depuis les PDF des 10-K avec le LLM de FinRAG
 - [ ] Table de comparaison PDF / XBRL et taux d'exactitude par indicateur

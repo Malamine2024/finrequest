@@ -2,7 +2,7 @@
 # MAGIC %md
 # MAGIC # 01 — Bronze : ingestion des faits XBRL de la SEC
 # MAGIC
-# MAGIC Télécharge le JSON `companyfacts` de chaque entreprise de `config/companies.yml`
+# MAGIC Télécharge le JSON `companyfacts` de chaque entreprise de `src/finrequest/data/companies.yml`
 # MAGIC dans le volume `finrequest_bronze.raw`, sans transformation, et consigne chaque
 # MAGIC téléchargement dans la table `finrequest_bronze.ingestion_log`.
 # MAGIC
@@ -13,20 +13,15 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC Le code de FinRequest est installé comme un paquet Python, directement depuis
-# MAGIC GitHub (branche `main`). Une modification de `src/` doit donc être poussée
-# MAGIC sur GitHub (`git push`) avant d'être visible ici.
+# MAGIC Le code et la configuration de FinRequest sont installés comme un paquet Python,
+# MAGIC directement depuis GitHub (branche `main`). Une modification de `src/` doit donc
+# MAGIC être poussée sur GitHub (`git push`) avant d'être visible ici.
 
 # COMMAND ----------
 
 # MAGIC %pip install -q --no-cache-dir "finrequest @ https://github.com/Malamine2024/finrequest/archive/refs/heads/main.zip"
 
 # COMMAND ----------
-
-import os
-
-# Les fichiers de configuration (entreprises, indicateurs) sont lus dans le Git folder.
-os.environ["FINREQUEST_CONFIG_DIR"] = os.path.abspath("../config")
 
 from pathlib import Path
 

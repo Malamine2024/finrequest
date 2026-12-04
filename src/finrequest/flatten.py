@@ -51,7 +51,7 @@ def iter_facts(
 ) -> Iterator[dict[str, Any]]:
     """Produit une ligne par fait déclaré.
 
-    concepts : si fourni, ne garde que ces concepts (par ex. ceux de config/indicators.yml).
+    concepts : si fourni, ne garde que ces concepts (par ex. ceux de data/indicators.yml).
     """
     cik = int(doc["cik"])
     entity_name = doc.get("entityName")

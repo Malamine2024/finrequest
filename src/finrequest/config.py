@@ -1,9 +1,9 @@
 """Lecture des fichiers de configuration (entreprises, indicateurs).
 
-Le dossier de configuration est cherché, dans l'ordre :
-1. dans la variable d'environnement FINREQUEST_CONFIG_DIR (les notebooks
-   Databricks la règlent sur le dossier config/ du Git folder) ;
-2. sinon dans le dossier config/ du dépôt (développement local, tests).
+Les fichiers YAML sont livrés avec le paquet, dans src/finrequest/data/ :
+installé sur Databricks avec pip, le paquet emporte sa configuration et ne
+dépend d'aucun fichier du Git folder. Pour essayer une autre configuration,
+réglez la variable d'environnement FINREQUEST_CONFIG_DIR sur un autre dossier.
 """
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ from typing import Any
 
 import yaml
 
-REPO_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+PACKAGE_CONFIG_DIR = Path(__file__).resolve().parent / "data"
 
 
 def config_dir() -> Path:
     env = os.environ.get("FINREQUEST_CONFIG_DIR")
-    return Path(env) if env else REPO_CONFIG_DIR
+    return Path(env) if env else PACKAGE_CONFIG_DIR
 
 
 def load_yaml(name: str, directory: Path | None = None) -> Any:
