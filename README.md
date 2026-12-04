@@ -1,0 +1,107 @@
+# FinRequest
+
+Plateforme de données financières pour FinRAG : les indicateurs extraits des rapports annuels par un LLM sont comparés aux valeurs officielles XBRL de la SEC, ce qui mesure l'exactitude de l'extraction sur des milliers de valeurs.
+
+| Couche | Outil | État |
+|---|---|---|
+| Ingestion | Databricks (puis Azure Data Factory) | ✅ phase A |
+| Bronze → silver | Databricks, Delta Lake, Unity Catalog | ✅ phase A |
+| Gold : indicateurs annuels | Databricks | ✅ phase A |
+| Comparaison PDF / XBRL | Databricks, LLM de FinRAG | à venir |
+| RAG et évaluation | Databricks Vector Search, MLflow | à venir |
+| Entrepôt | Snowflake + dbt | à venir |
+| Tableau de bord | Power BI | à venir |
+| Automatisation | Databricks Asset Bundles, GitHub Actions, Terraform | ✅ job en code et CI ; Terraform à venir |
+
+## Architecture médaillon
+
+```
+SEC EDGAR (API companyfacts)
+   │  01_bronze_ingest_xbrl  — JSON brut, un fichier par entreprise et par date
+   ▼
+/Volumes/<catalogue>/finrequest_bronze/raw/xbrl/cik=…/ingest_date=…/companyfacts.json
+   │  02_silver_xbrl_facts   — aplatissement, déduplication, contrôles de qualité
+   ▼
+<catalogue>.finrequest_silver.xbrl_facts        (une ligne par fait financier)
+<catalogue>.finrequest_silver.quality_checks    (résultat de chaque contrôle, à chaque exécution)
+   │  03_gold_indicators     — une ligne par entreprise, exercice et indicateur
+   ▼
+<catalogue>.finrequest_gold.annual_indicators   (la table que liront Snowflake, dbt et Power BI)
+<catalogue>.finrequest_gold.indicator_coverage  (part des exercices qui ont chaque indicateur)
+<catalogue>.finrequest_gold.balance_sheet_check (actif = passif + capitaux propres, à 1 % près)
+```
+
+**Déduplication.** Un même chiffre est redéclaré d'un dépôt à l'autre (l'actif 2022 réapparaît dans le 10-K 2023 comme comparatif). La couche silver garde la déclaration la plus récente de chaque période, ce qui intègre les retraitements.
+
+**Qualité.** Chaque exécution consigne ses contrôles (valeurs manquantes, dates incohérentes, doublons, actif négatif…). Un contrôle bloquant en échec arrête le pipeline avant d'écrire la table.
+
+**Couche gold.** Les entreprises n'emploient pas toutes le même concept XBRL pour un même indicateur : une banque déclare `Revenues`, une autre `RevenuesNetOfInterestExpense`. Pour chaque entreprise et chaque exercice, la couche gold prend le premier concept disponible dans l'ordre de `config/indicators.yml` et garde la trace du concept retenu. Les exercices sont repérés par les faits d'une durée d'environ un an ; les valeurs trimestrielles sont écartées. Deux contrôles aident à ajuster la configuration : la **couverture** de chaque indicateur, et l'**identité comptable** actif = passif + capitaux propres.
+
+## Structure
+
+```
+config/        entreprises suivies (30 banques et assureurs) et indicateurs → concepts XBRL
+src/finrequest/
+  edgar.py     client SEC : User-Agent obligatoire, limite de débit, nouvelles tentatives
+  ingest.py    ingestion bronze, journal par entreprise
+  flatten.py   JSON companyfacts → lignes tabulaires
+  quality.py   déduplication et contrôles de qualité
+  gold.py      indicateurs annuels, couverture, identité comptable
+notebooks/     notebooks Databricks (format source .py)
+databricks.yml job du pipeline décrit en code (Databricks Asset Bundle)
+scripts/       ingestion depuis votre ordinateur (solution de repli)
+tests/         tests pytest, lancés par GitHub Actions à chaque push
+```
+
+## Démarrage
+
+### 1. En local
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows ; sous macOS/Linux : source .venv/bin/activate
+pip install -e ".[dev]"
+pytest -q
+```
+
+### 2. Sur GitHub
+
+Créez un dépôt `finrequest`, poussez le code : l'onglet **Actions** lance `ruff` et `pytest` à chaque push.
+
+### 3. Sur Databricks Free Edition
+
+1. **Workspace → Create → Git folder**, puis collez l'URL du dépôt GitHub.
+2. Ouvrez `notebooks/00_setup` et exécutez-le : il crée les schémas `finrequest_bronze`, `finrequest_silver`, `finrequest_gold` et le volume `raw`.
+3. Ouvrez `notebooks/01_bronze_ingest_xbrl`, renseignez le widget **User-Agent** (« Prénom Nom courriel@exemple.com », exigé par la SEC). Commencez avec `limit = 3`, puis videz-le pour les 30 entreprises.
+4. Exécutez `notebooks/02_silver_xbrl_facts`, puis `notebooks/03_gold_indicators`.
+
+**Si l'étape 3 échoue faute d'accès à data.sec.gov** depuis Databricks :
+
+```bash
+python scripts/ingest_local.py --user-agent "Prénom Nom courriel@exemple.com"
+```
+
+puis téléversez dans le volume `finrequest_bronze/raw` (Catalog Explorer → volume → **Upload to this volume**) le dossier `data/bronze/xbrl` et le fichier `data/bronze/ingestion_log.json`, qui donne le symbole et le secteur de chaque entreprise. Passez ensuite à l'étape 4.
+
+### 4. Orchestration
+
+Le job est décrit en code dans `databricks.yml` : `setup` → `bronze` → `silver` → `gold`, avec un déclenchement hebdomadaire, en pause au départ. Installez la [CLI Databricks](https://docs.databricks.com/aws/en/dev-tools/cli/install), puis :
+
+```bash
+databricks auth login --host https://<votre-espace>.cloud.databricks.com
+databricks bundle deploy -t dev --var="sec_user_agent=Prénom Nom courriel@exemple.com"
+databricks bundle run finrequest_xbrl_pipeline -t dev
+```
+
+Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databricks=false"` : le job saute alors l'étape bronze et traite les fichiers téléversés.
+
+## Prochaines étapes (phase A, suite)
+
+- [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`config/indicators.yml`)
+- [x] Job décrit en code (Databricks Asset Bundle)
+- [ ] Extraction des mêmes indicateurs depuis les PDF des 10-K avec le LLM de FinRAG
+- [ ] Table de comparaison PDF / XBRL et taux d'exactitude par indicateur
+
+## Source des données
+
+[SEC EDGAR — API XBRL](https://www.sec.gov/search-filings/edgar-application-programming-interfaces). Données publiques ; la SEC demande un User-Agent identifiable et au plus 10 requêtes par seconde.
