@@ -71,6 +71,7 @@ Créez un dépôt `finrequest`, poussez le code : l'onglet **Actions** lance `ru
 ### 3. Sur Databricks Free Edition
 
 1. **Workspace → Create → Git folder**, puis collez l'URL du dépôt GitHub.
+   Les notebooks installent le code de `src/` comme un paquet Python, directement depuis GitHub (`%pip install` de la branche `main`). Une modification du code doit donc être poussée sur GitHub avant d'être visible dans Databricks ; la configuration (`config/`) est lue dans le Git folder.
 2. Ouvrez `notebooks/00_setup` et exécutez-le : il crée les schémas `finrequest_bronze`, `finrequest_silver`, `finrequest_gold` et le volume `raw`.
 3. Ouvrez `notebooks/01_bronze_ingest_xbrl`, renseignez le widget **User-Agent** (« Prénom Nom courriel@exemple.com », exigé par la SEC). Commencez avec `limit = 3`, puis videz-le pour les 30 entreprises.
 4. Exécutez `notebooks/02_silver_xbrl_facts`, puis `notebooks/03_gold_indicators`.
