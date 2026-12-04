@@ -11,18 +11,25 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install -q pyyaml
+# MAGIC %md
+# MAGIC Le code de FinRequest est installé comme un paquet Python, directement depuis
+# MAGIC GitHub (branche `main`). Une modification de `src/` doit donc être poussée
+# MAGIC sur GitHub (`git push`) avant d'être visible ici.
+
+# COMMAND ----------
+
+# MAGIC %pip install -q --no-cache-dir "finrequest @ https://github.com/Malamine2024/finrequest/archive/refs/heads/main.zip"
 
 # COMMAND ----------
 
 import json
 import os
-import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-sys.path.append(os.path.abspath("../src"))
+# Les fichiers de configuration (entreprises, indicateurs) sont lus dans le Git folder.
+os.environ["FINREQUEST_CONFIG_DIR"] = os.path.abspath("../config")
 
 import pandas as pd
 from pyspark.sql import functions as F
