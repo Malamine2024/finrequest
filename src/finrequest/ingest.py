@@ -44,7 +44,9 @@ def ingest_companies(
         record: dict[str, Any] = {
             "ticker": ticker,
             "sector": company.get("sector"),
-            "cik": ciks.get(ticker),
+            # Un CIK écrit dans companies.yml prime sur la table de la SEC
+            # (utile quand une entreprise change de symbole boursier).
+            "cik": int(company["cik"]) if company.get("cik") else ciks.get(ticker),
             "ingest_date": ingest_date.isoformat(),
             "ingested_at": datetime.now(UTC).isoformat(),
             "path": None,
@@ -53,7 +55,11 @@ def ingest_companies(
             "error": None,
         }
         if record["cik"] is None:
-            record.update(status="error", error="symbole introuvable dans company_tickers.json")
+            record.update(
+                status="error",
+                error="symbole introuvable dans company_tickers.json : "
+                "ajoutez son cik dans companies.yml",
+            )
             log.append(record)
             continue
         try:
