@@ -15,9 +15,11 @@ Règles :
 - Fins d'exercice voisines : deux fins à moins de 7 jours d'écart (ex. Goldman
   Sachs 2008 : 28 et 30 novembre) désignent le même exercice ; on garde celle
   qui porte le plus de faits, et tous les faits y sont rattachés.
-- Plusieurs concepts XBRL possibles : on prend le premier disponible, dans
-  l'ordre de préférence de data/indicators.yml, et on garde la trace du
-  concept retenu.
+- Plusieurs concepts XBRL possibles : pour que la série d'une entreprise garde
+  une même définition d'une année à l'autre, on choisit un « concept de série »
+  par entreprise et par indicateur : celui qui couvre le plus d'exercices (à
+  égalité, le premier dans l'ordre de data/indicators.yml). Un exercice où il
+  manque prend le meilleur concept disponible, marqué concept_fallback = True.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ GOLD_COLUMNS = [
     "unit",
     "concept_used",
     "concept_rank",
+    "concept_fallback",
     "accession",
     "filed",
 ]
@@ -144,8 +147,24 @@ def annual_indicators(facts: pd.DataFrame, indicators: list[dict[str, Any]]) -> 
         return pd.DataFrame(columns=GOLD_COLUMNS)
 
     candidates = pd.concat(parts, ignore_index=True)
+
+    # Concept de série : celui qui couvre le plus d'exercices pour l'entreprise.
+    years = (
+        candidates.groupby(["cik", "indicator_id", "concept", "concept_rank"])["fiscal_year_end"]
+        .nunique()
+        .rename("years")
+        .reset_index()
+        .sort_values(["years", "concept_rank"], ascending=[False, True])
+        .drop_duplicates(["cik", "indicator_id"])
+        .rename(columns={"concept": "series_concept"})[["cik", "indicator_id", "series_concept"]]
+    )
+    candidates = candidates.merge(years, on=["cik", "indicator_id"])
+    candidates["concept_fallback"] = candidates["concept"] != candidates["series_concept"]
+
     best = (
-        candidates.sort_values(["concept_rank", "filed"], ascending=[True, False])
+        candidates.sort_values(
+            ["concept_fallback", "concept_rank", "filed"], ascending=[True, True, False]
+        )
         .drop_duplicates(["cik", "fiscal_year_end", "indicator_id"])
         .rename(columns={"concept": "concept_used"})
     )

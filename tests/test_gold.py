@@ -67,13 +67,35 @@ def test_fiscal_year_ends_from_annual_durations(facts):
     assert ends["fiscal_year_end"].dt.strftime("%Y-%m-%d").tolist() == ["2022-12-31", "2023-12-31"]
 
 
-def test_concept_preference_and_fallback(facts):
+def test_series_concept_keeps_one_definition(facts):
+    # « RevenuesNetOfInterestExpense » couvre 2022 et 2023, « Revenues » seulement 2023 :
+    # la série garde le premier pour les deux années, même s'il est moins préféré.
     g = by_key(annual_indicators(facts, INDICATORS))
-    assert g[("revenue", 2023)].value == 100.0
-    assert g[("revenue", 2023)].concept_used == "Revenues"
+    assert g[("revenue", 2023)].value == 95.0
+    assert g[("revenue", 2023)].concept_used == "RevenuesNetOfInterestExpense"
     assert g[("revenue", 2022)].value == 90.0
-    assert g[("revenue", 2022)].concept_used == "RevenuesNetOfInterestExpense"
-    assert g[("revenue", 2022)].concept_rank == 1
+    assert not g[("revenue", 2023)].concept_fallback
+    assert not g[("revenue", 2022)].concept_fallback
+
+
+def test_preferred_concept_wins_a_tie_and_gaps_fall_back():
+    facts = pd.DataFrame(
+        [
+            fact(1, "Revenues", "2022-12-31", 100.0, start="2022-01-01"),
+            fact(1, "Revenues", "2023-12-31", 110.0, start="2023-01-01"),
+            fact(1, "RevenuesNetOfInterestExpense", "2022-12-31", 95.0, start="2022-01-01"),
+            fact(1, "RevenuesNetOfInterestExpense", "2023-12-31", 104.0, start="2023-01-01"),
+            fact(1, "RevenuesNetOfInterestExpense", "2021-12-31", 90.0, start="2021-01-01"),
+            fact(1, "Revenues", "2020-12-31", 80.0, start="2020-01-01"),
+        ]
+    )
+    g = by_key(annual_indicators(facts, INDICATORS))
+    # 3 exercices chacun : à égalité, le concept préféré (« Revenues ») fait la série
+    assert g[("revenue", 2023)].value == 110.0
+    assert not g[("revenue", 2023)].concept_fallback
+    # 2021 n'a que l'autre concept : repli signalé
+    assert g[("revenue", 2021)].value == 90.0
+    assert g[("revenue", 2021)].concept_fallback
 
 
 def test_quarterly_values_excluded(facts):

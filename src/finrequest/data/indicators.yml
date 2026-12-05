@@ -30,10 +30,12 @@ indicators:
   - id: cash
     name: Trésorerie et équivalents
     period: instant
+    # Trésorerie au sens large (dépôts auprès d'autres banques et de la Fed compris).
+    # CashAndDueFromBanks (l'encaisse seule des banques) est volontairement exclu :
+    # dix fois plus petit, il n'est pas comparable.
     concepts:
       - CashAndCashEquivalentsAtCarryingValue
       - CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents
-      - CashAndDueFromBanks
       - Cash
   - id: deposits
     name: Dépôts (banques)

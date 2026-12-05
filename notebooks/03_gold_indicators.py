@@ -101,7 +101,8 @@ if missing:
 GOLD_SCHEMA = (
     "cik BIGINT, entity_name STRING, fiscal_year INT, fiscal_year_end STRING, "
     "indicator_id STRING, indicator_name STRING, value DOUBLE, unit STRING, "
-    "concept_used STRING, concept_rank INT, accession STRING, filed STRING, "
+    "concept_used STRING, concept_rank INT, concept_fallback BOOLEAN, accession STRING, "
+    "filed STRING, "
     "ticker STRING, sector STRING"
 )
 gold_df = (
