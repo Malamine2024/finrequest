@@ -66,3 +66,13 @@ def test_ticker_to_cik():
     payload = {"0": {"cik_str": 19617, "ticker": "jpm", "title": "JPMORGAN CHASE & CO"}}
     c = client([FakeResponse(200, payload)])
     assert c.ticker_to_cik() == {"JPM": 19617}
+
+
+def test_ticker_to_cik_keeps_first_occurrence():
+    # La table de la SEC peut lister un même symbole pour une filiale, après la société mère.
+    payload = {
+        "0": {"cik_str": 70858, "ticker": "BAC", "title": "BANK OF AMERICA CORP /DE/"},
+        "1": {"cik_str": 1682472, "ticker": "BAC", "title": "BofA Finance LLC"},
+    }
+    c = client([FakeResponse(200, payload)])
+    assert c.ticker_to_cik() == {"BAC": 70858}
