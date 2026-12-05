@@ -220,3 +220,55 @@ def balance_sheet_check(gold: pd.DataFrame, tolerance: float = 0.01) -> pd.DataF
     wide["gap_ratio"] = (gap / assets).abs().round(4)
     wide["passed"] = wide["gap_ratio"] <= tolerance  # NaN → False
     return wide[columns]
+
+
+PLAUSIBILITY_FACTOR = 10.0
+PLAUSIBILITY_COLUMNS = [
+    "cik",
+    "ticker",
+    "entity_name",
+    "indicator_id",
+    "fiscal_year",
+    "value",
+    "previous_value",
+    "ratio",
+    "concept_used",
+    "previous_concept",
+    "reason",
+]
+
+
+def plausibility_flags(gold: pd.DataFrame, factor: float = PLAUSIBILITY_FACTOR) -> pd.DataFrame:
+    """Signale les valeurs invraisemblables d'une année à l'autre (contrôle non bloquant).
+
+    - « order_of_magnitude » : même signe que l'exercice précédent, mais valeur
+      multipliée ou divisée par plus de `factor`. Exemple réel : Schwab, résultat
+      net passé de 3,3 G$ à 0,006 G$ à cause d'une circulaire étiquetée en millions.
+      Un changement de signe (bénéfice → perte) n'est pas signalé : il est normal.
+    - « concept_change » : le concept XBRL retenu change d'un exercice à l'autre ;
+      la série mélange alors deux définitions (ex. trésorerie de Wells Fargo).
+    """
+    if gold.empty:
+        return pd.DataFrame(columns=PLAUSIBILITY_COLUMNS)
+    df = gold.sort_values(["cik", "indicator_id", "fiscal_year"]).copy()
+    for col in ["ticker", "entity_name"]:
+        if col not in df:
+            df[col] = None
+    group = df.groupby(["cik", "indicator_id"])
+    df["previous_value"] = group["value"].shift()
+    df["previous_concept"] = group["concept_used"].shift()
+    df["previous_year"] = group["fiscal_year"].shift()
+    consecutive = df["fiscal_year"] == df["previous_year"] + 1
+
+    same_sign = (df["value"] * df["previous_value"]) > 0
+    df["ratio"] = (df["value"] / df["previous_value"]).where(same_sign)
+    jump = same_sign & ((df["ratio"] > factor) | (df["ratio"] < 1 / factor))
+    concept_change = df["previous_concept"].notna() & (df["concept_used"] != df["previous_concept"])
+
+    flags = [
+        df[consecutive & jump].assign(reason="order_of_magnitude"),
+        df[consecutive & concept_change].assign(reason="concept_change"),
+    ]
+    out = pd.concat(flags, ignore_index=True)
+    out["ratio"] = out["ratio"].round(4)
+    return out[PLAUSIBILITY_COLUMNS].sort_values(["reason", "cik", "indicator_id", "fiscal_year"])

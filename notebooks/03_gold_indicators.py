@@ -9,7 +9,9 @@
 # MAGIC - `finrequest_gold.indicator_coverage` : la part des exercices qui ont chaque indicateur,
 # MAGIC   mesurée sur les seules entreprises concernées pour un indicateur sectoriel ;
 # MAGIC - `finrequest_gold.balance_sheet_check` : l'identité actif = passif + capitaux propres
-# MAGIC   temporaires + capitaux propres totaux (y compris minoritaires).
+# MAGIC   temporaires + capitaux propres totaux (y compris minoritaires) ;
+# MAGIC - `finrequest_gold.plausibility_flags` : les valeurs invraisemblables d'une année à
+# MAGIC   l'autre (ordre de grandeur, changement de concept XBRL).
 
 # COMMAND ----------
 
@@ -31,7 +33,12 @@ import pandas as pd
 from pyspark.sql import functions as F
 
 from finrequest.config import companies, load_yaml
-from finrequest.gold import annual_indicators, balance_sheet_check, coverage
+from finrequest.gold import (
+    annual_indicators,
+    balance_sheet_check,
+    coverage,
+    plausibility_flags,
+)
 from finrequest.quality import to_records
 
 # COMMAND ----------
@@ -74,9 +81,17 @@ except Exception:
 
 if log.empty:
     print("Journal d'ingestion introuvable : symbole et secteur resteront vides.")
-gold = gold.merge(log.astype({"cik": "int64"}), on="cik", how="left")
+gold = gold.merge(log[["cik", "ticker"]].astype({"cik": "int64"}), on="cik", how="left")
 
-expected = {c["ticker"] for c in companies()}
+# Nom affiché et secteur : la configuration fait foi (le nom que la SEC associe au
+# fichier XBRL n'est pas toujours celui de la société mère).
+config = {c["ticker"]: c for c in companies()}
+gold["entity_name"] = gold["ticker"].map(lambda t: config.get(t, {}).get("name")).fillna(
+    gold["entity_name"]
+)
+gold["sector"] = gold["ticker"].map(lambda t: config.get(t, {}).get("sector"))
+
+expected = set(config)
 missing = expected - set(gold["ticker"].dropna())
 if missing:
     print(f"Entreprises sans données gold : {sorted(missing)}")
@@ -120,6 +135,21 @@ if not bs.empty:
     ).saveAsTable(f"{catalog}.finrequest_gold.balance_sheet_check")
     print(f"Identité respectée à 1 % près : {bs['passed'].mean():.0%} des exercices")
     display(bs[~bs["passed"]].sort_values("gap_ratio", ascending=False))
+
+# COMMAND ----------
+
+# Vraisemblance d'une année à l'autre (contrôle non bloquant)
+flags = plausibility_flags(gold)
+FLAGS_SCHEMA = (
+    "cik BIGINT, ticker STRING, entity_name STRING, indicator_id STRING, fiscal_year INT, "
+    "value DOUBLE, previous_value DOUBLE, ratio DOUBLE, concept_used STRING, "
+    "previous_concept STRING, reason STRING"
+)
+spark.createDataFrame(to_records(flags), schema=FLAGS_SCHEMA).write.mode("overwrite").option(
+    "overwriteSchema", "true"
+).saveAsTable(f"{catalog}.finrequest_gold.plausibility_flags")
+print(flags["reason"].value_counts().to_string() if not flags.empty else "Aucune valeur signalée.")
+display(flags[flags["reason"] == "order_of_magnitude"])
 
 # COMMAND ----------
 

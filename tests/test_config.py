@@ -16,3 +16,8 @@ def test_indicators_well_formed():
         assert ind["period"] in {"instant", "duration"}
         assert ind["concepts"], ind["id"]
     assert "Assets" in indicator_concepts()
+
+
+def test_companies_have_display_names():
+    names = [c["name"] for c in companies()]
+    assert all(names) and len(set(names)) == len(names)

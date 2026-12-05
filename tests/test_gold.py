@@ -204,3 +204,51 @@ def test_coverage_by_sector():
     assert cov.loc["premiums", "total_company_years"] == 1
     assert cov.loc["assets", "coverage"] == 1.0
     assert cov.loc["assets", "total_company_years"] == 2
+
+
+def test_plausibility_flags():
+    from finrequest.gold import plausibility_flags
+
+    def row(year, value, concept="NetIncomeLoss", indicator="net_income"):
+        return {
+            "cik": 316709,
+            "ticker": "SCHW",
+            "entity_name": "SCHWAB",
+            "fiscal_year": year,
+            "indicator_id": indicator,
+            "value": value,
+            "concept_used": concept,
+        }
+
+    gold = pd.DataFrame(
+        [
+            row(2020, 3.3e9),
+            row(2021, 5.8e6),  # ÷ 570 : signalé (cas Schwab)
+            row(2022, -1.0e6),  # changement de signe : normal, non signalé
+            row(2019, 1.0e9, "CashAndCashEquivalentsAtCarryingValue", "cash"),
+            row(2020, 1.1e9, "CashAndDueFromBanks", "cash"),  # changement de concept
+        ]
+    )
+    flags = plausibility_flags(gold)
+    assert set(zip(flags["reason"], flags["fiscal_year"], flags["indicator_id"], strict=True)) == {
+        ("order_of_magnitude", 2021, "net_income"),
+        ("concept_change", 2020, "cash"),
+    }
+
+
+def test_plausibility_ignores_gaps_between_years():
+    from finrequest.gold import plausibility_flags
+
+    gold = pd.DataFrame(
+        [
+            {"cik": 1, "fiscal_year": 2010, "indicator_id": "x", "value": 1.0, "concept_used": "A"},
+            {
+                "cik": 1,
+                "fiscal_year": 2015,
+                "indicator_id": "x",
+                "value": 100.0,
+                "concept_used": "A",
+            },
+        ]
+    )
+    assert plausibility_flags(gold).empty
