@@ -13,6 +13,29 @@ import pandas as pd
 PERIOD_KEY = ["cik", "taxonomy", "concept", "unit", "period_start", "period_end"]
 REQUIRED = ["cik", "concept", "unit", "period_end", "value", "form", "filed", "accession"]
 
+# Seuls les rapports financiers périodiques font foi pour les états financiers.
+# D'autres dépôts étiquettent aussi des chiffres en XBRL, parfois avec une autre
+# échelle : depuis 2023, la circulaire de sollicitation de procurations (DEF 14A)
+# reprend le résultat net dans son tableau « rémunération et performance »,
+# souvent en millions. Exemple réel : Schwab 2023, 5 067 M$ déclaré 5,067 M$.
+FINANCIAL_STATEMENT_FORMS = {
+    "10-K",
+    "10-K/A",
+    "10-KT",
+    "10-KT/A",
+    "10-Q",
+    "10-Q/A",
+    "20-F",
+    "20-F/A",
+    "40-F",
+    "40-F/A",
+}
+
+
+def keep_financial_statement_forms(facts: pd.DataFrame) -> pd.DataFrame:
+    """Écarte les faits issus d'autres dépôts que les rapports financiers périodiques."""
+    return facts[facts["form"].isin(FINANCIAL_STATEMENT_FORMS)].reset_index(drop=True)
+
 
 def deduplicate(facts: pd.DataFrame) -> pd.DataFrame:
     """Un même fait est redéclaré dans plusieurs dépôts (ex. l'actif 2022 réapparaît
@@ -58,6 +81,17 @@ def run_checks(facts: pd.DataFrame) -> list[CheckResult]:
             total,
             filed_before_end == 0,
             "un dépôt ne peut pas précéder la fin de la période qu'il décrit",
+        )
+    )
+
+    other_forms = int((~facts["form"].isin(FINANCIAL_STATEMENT_FORMS)).sum())
+    results.append(
+        CheckResult(
+            "financial_statement_forms_only",
+            other_forms,
+            total,
+            other_forms == 0,
+            "faits issus d'autres dépôts que 10-K, 10-Q, 20-F ou 40-F",
         )
     )
 
