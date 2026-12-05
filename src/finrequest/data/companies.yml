@@ -1,37 +1,39 @@
 # Entreprises suivies : banques et assureurs américains qui déposent en XBRL us-gaap.
 # Le CIK (identifiant SEC) est retrouvé automatiquement à partir du symbole ;
 # on peut aussi l'indiquer soi-même (clé cik), ce qui a priorité.
+# « name » est le nom affiché : le nom que la SEC associe au fichier XBRL n'est pas
+# toujours celui de la société mère (Bank of America y apparaît comme « BofA Finance LLC »).
 # Les banques canadiennes déposent des 40-F en IFRS : à traiter plus tard, à part.
 companies:
   # Banques
-  - {ticker: JPM, sector: bank}
-  - {ticker: BAC, sector: bank}
-  - {ticker: WFC, sector: bank}
-  - {ticker: C, sector: bank}
-  - {ticker: GS, sector: bank}
-  - {ticker: MS, sector: bank}
-  - {ticker: USB, sector: bank}
-  - {ticker: PNC, sector: bank}
-  - {ticker: TFC, sector: bank}
-  - {ticker: COF, sector: bank}
-  - {ticker: SCHW, sector: bank}
-  - {ticker: BK, sector: bank, cik: 1390777}  # BNY : symbole absent de la table de la SEC
-  - {ticker: STT, sector: bank}
-  - {ticker: AXP, sector: bank}
-  - {ticker: FITB, sector: bank}
-  - {ticker: MTB, sector: bank}
-  - {ticker: KEY, sector: bank}
-  - {ticker: RF, sector: bank}
+  - {ticker: JPM, name: "JPMorgan Chase & Co.", sector: bank}
+  - {ticker: BAC, name: "Bank of America Corporation", sector: bank}
+  - {ticker: WFC, name: "Wells Fargo & Company", sector: bank}
+  - {ticker: C, name: "Citigroup Inc.", sector: bank}
+  - {ticker: GS, name: "The Goldman Sachs Group, Inc.", sector: bank}
+  - {ticker: MS, name: "Morgan Stanley", sector: bank}
+  - {ticker: USB, name: "U.S. Bancorp", sector: bank}
+  - {ticker: PNC, name: "The PNC Financial Services Group, Inc.", sector: bank}
+  - {ticker: TFC, name: "Truist Financial Corporation", sector: bank}
+  - {ticker: COF, name: "Capital One Financial Corporation", sector: bank}
+  - {ticker: SCHW, name: "The Charles Schwab Corporation", sector: bank}
+  - {ticker: BK, name: "The Bank of New York Mellon Corporation", sector: bank, cik: 1390777}  # BNY : symbole absent de la table de la SEC
+  - {ticker: STT, name: "State Street Corporation", sector: bank}
+  - {ticker: AXP, name: "American Express Company", sector: bank}
+  - {ticker: FITB, name: "Fifth Third Bancorp", sector: bank}
+  - {ticker: MTB, name: "M&T Bank Corporation", sector: bank}
+  - {ticker: KEY, name: "KeyCorp", sector: bank}
+  - {ticker: RF, name: "Regions Financial Corporation", sector: bank}
   # Assureurs
-  - {ticker: MET, sector: insurance}
-  - {ticker: PRU, sector: insurance}
-  - {ticker: AIG, sector: insurance}
-  - {ticker: ALL, sector: insurance}
-  - {ticker: TRV, sector: insurance}
-  - {ticker: PGR, sector: insurance}
-  - {ticker: CB, sector: insurance}
-  - {ticker: AFL, sector: insurance}
-  - {ticker: HIG, sector: insurance}
-  - {ticker: PFG, sector: insurance}
-  - {ticker: CINF, sector: insurance}
-  - {ticker: L, sector: insurance}
+  - {ticker: MET, name: "MetLife, Inc.", sector: insurance}
+  - {ticker: PRU, name: "Prudential Financial, Inc.", sector: insurance}
+  - {ticker: AIG, name: "American International Group, Inc.", sector: insurance}
+  - {ticker: ALL, name: "The Allstate Corporation", sector: insurance}
+  - {ticker: TRV, name: "The Travelers Companies, Inc.", sector: insurance}
+  - {ticker: PGR, name: "The Progressive Corporation", sector: insurance}
+  - {ticker: CB, name: "Chubb Limited", sector: insurance}
+  - {ticker: AFL, name: "Aflac Incorporated", sector: insurance}
+  - {ticker: HIG, name: "The Hartford Insurance Group, Inc.", sector: insurance}
+  - {ticker: PFG, name: "Principal Financial Group, Inc.", sector: insurance}
+  - {ticker: CINF, name: "Cincinnati Financial Corporation", sector: insurance}
+  - {ticker: L, name: "Loews Corporation", sector: insurance}

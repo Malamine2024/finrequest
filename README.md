@@ -29,6 +29,7 @@ SEC EDGAR (API companyfacts)
 <catalogue>.finrequest_gold.annual_indicators   (la table que liront Snowflake, dbt et Power BI)
 <catalogue>.finrequest_gold.indicator_coverage  (part des exercices qui ont chaque indicateur)
 <catalogue>.finrequest_gold.balance_sheet_check (actif = passif + capitaux propres, à 1 % près)
+<catalogue>.finrequest_gold.plausibility_flags  (variations invraisemblables, changements de concept)
 ```
 
 **Déduplication.** Un même chiffre est redéclaré d'un dépôt à l'autre (l'actif 2022 réapparaît dans le 10-K 2023 comme comparatif). La couche silver garde la déclaration la plus récente de chaque période, ce qui intègre les retraitements.
@@ -95,6 +96,20 @@ databricks bundle run finrequest_xbrl_pipeline -t dev
 ```
 
 Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databricks=false"` : le job saute alors l'étape bronze et traite les fichiers téléversés.
+
+## Choix de méthode et limites connues
+
+**Sources retenues : les rapports financiers périodiques.** La couche silver ne garde que les faits issus des 10-K, 10-Q, 20-F et 40-F, et de leurs amendements. D'autres dépôts étiquettent aussi des chiffres, parfois différemment : depuis 2023, la circulaire de procurations (DEF 14A) reprend le résultat net dans son tableau « rémunération et performance ». Schwab l'y a étiqueté en millions au lieu de dollars (5 067 M$ devenus 5,067 M$) ; comme ce dépôt était le plus récent, la déduplication le retenait. L'audit du correctif, fait avec le voyage dans le temps de Delta Lake (`VERSION AS OF`), a montré une soixantaine de valeurs corrigées sur environ 7 200, dont plusieurs invisibles à l'œil (MetLife, Allstate, Principal).
+
+**Chiffres tels que publiés dans les rapports annuels, retraitements compris.** Pour chaque chiffre, la déclaration la plus récente d'un rapport périodique l'emporte. Un retraitement publié dans un 10-K ultérieur est donc intégré (ex. la norme comptable LDTI des assureurs, appliquée rétroactivement en 2023 : résultat 2022 de MetLife de 2,35 G$ publié, 5,28 G$ retraité). En revanche, les retraitements publiés seulement en 8-K (après la vente d'une division, par exemple) sont écartés : une série peut donc mélanger des chiffres d'avant et d'après une réorganisation.
+
+**Concepts différents selon les entreprises et les années.** Un indicateur peut être porté par plusieurs concepts XBRL ; le premier disponible dans l'ordre de `data/indicators.yml` est retenu, et `concept_used` en garde la trace. `ProfitLoss` (PNC, Truist) inclut la part des minoritaires, contrairement à `NetIncomeLoss`. Un changement de concept d'une année à l'autre est signalé dans `plausibility_flags` (ex. la trésorerie de Wells Fargo).
+
+**Identité comptable.** Actif = passif + capitaux propres temporaires + capitaux propres totaux est respectée à 1 % près pour environ 97 % des exercices. Les écarts restants touchent surtout des assureurs : activités destinées à être vendues (Allstate 2020), et actif et passif d'un même exercice issus de rapports différents après un retraitement, car la déduplication se fait concept par concept.
+
+**Couverture.** Les indicateurs sectoriels ne sont mesurés que sur leur secteur. L'actif et le passif manquent pour l'exercice le plus ancien de chaque entreprise : un 10-K présente trois ans de résultats, mais deux ans de bilan.
+
+**Hors périmètre.** Les ventilations (par secteur d'activité, par région) ne sont pas dans l'API `companyfacts` ; les concepts propres à une entreprise (extensions de taxonomie) sont ignorés ; les émetteurs canadiens (40-F en IFRS) ne sont pas encore traités.
 
 ## Prochaines étapes (phase A, suite)
 
