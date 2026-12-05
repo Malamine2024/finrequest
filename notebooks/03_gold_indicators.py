@@ -6,8 +6,10 @@
 # MAGIC exercice et indicateur (`src/finrequest/data/indicators.yml`) :
 # MAGIC
 # MAGIC - `finrequest_gold.annual_indicators` : la table que liront Snowflake, dbt et Power BI ;
-# MAGIC - `finrequest_gold.indicator_coverage` : la part des exercices qui ont chaque indicateur ;
-# MAGIC - `finrequest_gold.balance_sheet_check` : l'identité actif = passif + capitaux propres.
+# MAGIC - `finrequest_gold.indicator_coverage` : la part des exercices qui ont chaque indicateur,
+# MAGIC   mesurée sur les seules entreprises concernées pour un indicateur sectoriel ;
+# MAGIC - `finrequest_gold.balance_sheet_check` : l'identité actif = passif + capitaux propres
+# MAGIC   temporaires + capitaux propres totaux (y compris minoritaires).
 
 # COMMAND ----------
 

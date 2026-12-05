@@ -12,6 +12,9 @@ Règles :
 - Exception : les actions en circulation (page couverture du 10-K) sont datées
   quelques semaines après la fin d'exercice ; on les rattache à la fin
   d'exercice qui précède, dans un délai de 120 jours.
+- Fins d'exercice voisines : deux fins à moins de 7 jours d'écart (ex. Goldman
+  Sachs 2008 : 28 et 30 novembre) désignent le même exercice ; on garde celle
+  qui porte le plus de faits, et tous les faits y sont rattachés.
 - Plusieurs concepts XBRL possibles : on prend le premier disponible, dans
   l'ordre de préférence de data/indicators.yml, et on garde la trace du
   concept retenu.
@@ -26,6 +29,7 @@ import pandas as pd
 ANNUAL_MIN_DAYS = 350
 ANNUAL_MAX_DAYS = 380
 COVER_PAGE_MAX_LAG_DAYS = 120
+YEAR_END_TOLERANCE_DAYS = 7
 COVER_PAGE_CONCEPTS = {"EntityCommonStockSharesOutstanding"}
 
 GOLD_COLUMNS = [
@@ -53,16 +57,48 @@ def _prepare(facts: pd.DataFrame) -> pd.DataFrame:
 
 
 def fiscal_year_ends(facts: pd.DataFrame) -> pd.DataFrame:
-    """Les fins d'exercice de chaque entreprise : (cik, fiscal_year_end)."""
+    """Les fins d'exercice de chaque entreprise : (cik, fiscal_year_end).
+
+    Les dates à moins de YEAR_END_TOLERANCE_DAYS d'écart sont regroupées : on
+    garde, pour chaque groupe, la date qui porte le plus de faits annuels.
+    """
     df = _prepare(facts)
     annual = df[df["duration_days"].between(ANNUAL_MIN_DAYS, ANNUAL_MAX_DAYS)]
+    counts = (
+        annual.groupby(["cik", "period_end"])
+        .size()
+        .rename("n")
+        .reset_index()
+        .sort_values(["cik", "period_end"])
+    )
+    tolerance = pd.Timedelta(days=YEAR_END_TOLERANCE_DAYS)
+    gap = counts.groupby("cik")["period_end"].diff()
+    counts["group"] = (gap.isna() | (gap > tolerance)).cumsum()
+    best = counts.sort_values(["group", "n", "period_end"], ascending=[True, False, False])
     return (
-        annual[["cik", "period_end"]]
-        .drop_duplicates()
+        best.drop_duplicates("group")[["cik", "period_end"]]
         .rename(columns={"period_end": "fiscal_year_end"})
         .sort_values(["cik", "fiscal_year_end"])
         .reset_index(drop=True)
     )
+
+
+def _attach_year_end(
+    rows: pd.DataFrame, year_ends: pd.DataFrame, direction: str, max_days: int
+) -> pd.DataFrame:
+    """Rattache chaque fait à une fin d'exercice proche (merge_asof par entreprise)."""
+    if rows.empty:
+        return rows.assign(fiscal_year_end=pd.Series(dtype="datetime64[ns]"))
+    attached = pd.merge_asof(
+        rows.sort_values("period_end"),
+        year_ends.sort_values("fiscal_year_end"),
+        left_on="period_end",
+        right_on="fiscal_year_end",
+        by="cik",
+        direction=direction,
+        tolerance=pd.Timedelta(days=max_days),
+    )
+    return attached.dropna(subset=["fiscal_year_end"])
 
 
 def _candidates(
@@ -74,26 +110,22 @@ def _candidates(
 
     if indicator["period"] == "duration":
         rows = rows[rows["duration_days"].between(ANNUAL_MIN_DAYS, ANNUAL_MAX_DAYS)]
-        rows = rows.assign(fiscal_year_end=rows["period_end"])
+        rows = _attach_year_end(rows, year_ends, "nearest", YEAR_END_TOLERANCE_DAYS)
     elif set(concepts) & COVER_PAGE_CONCEPTS:
-        rows = rows[rows["period_start"].isna()].sort_values("period_end")
-        rows = pd.merge_asof(
-            rows,
-            year_ends.sort_values("fiscal_year_end"),
-            left_on="period_end",
-            right_on="fiscal_year_end",
-            by="cik",
-            direction="backward",
-            tolerance=pd.Timedelta(days=COVER_PAGE_MAX_LAG_DAYS),
-        )
-        rows = rows.dropna(subset=["fiscal_year_end"])
-        # Plusieurs dates de couverture possibles pour un même exercice : la plus proche.
-        rows = rows.sort_values("period_end").drop_duplicates(["cik", "concept", "fiscal_year_end"])
+        rows = rows[rows["period_start"].isna()]
+        rows = _attach_year_end(rows, year_ends, "backward", COVER_PAGE_MAX_LAG_DAYS)
     else:
         rows = rows[rows["period_start"].isna()]
-        rows = rows.assign(fiscal_year_end=rows["period_end"])
+        rows = _attach_year_end(rows, year_ends, "nearest", YEAR_END_TOLERANCE_DAYS)
 
-    rows = rows.merge(year_ends, on=["cik", "fiscal_year_end"], how="inner")
+    # Plusieurs faits pour un même exercice et un même concept (dates voisines,
+    # dates de couverture successives) : le plus proche de la fin d'exercice.
+    rows = (
+        rows.assign(_distance=(rows["period_end"] - rows["fiscal_year_end"]).abs())
+        .sort_values(["_distance", "filed"], ascending=[True, False])
+        .drop_duplicates(["cik", "concept", "fiscal_year_end"])
+        .drop(columns="_distance")
+    )
     rank = {concept: i for i, concept in enumerate(concepts)}
     return rows.assign(
         concept_rank=rows["concept"].map(rank),
@@ -130,41 +162,61 @@ def annual_indicators(facts: pd.DataFrame, indicators: list[dict[str, Any]]) -> 
 
 
 def coverage(gold: pd.DataFrame, indicators: list[dict[str, Any]]) -> pd.DataFrame:
-    """Part des (entreprise, exercice) qui ont chaque indicateur : repère les trous."""
-    pairs = gold[["cik", "fiscal_year"]].drop_duplicates()
-    total = len(pairs)
-    counts = gold.groupby("indicator_id").size()
-    return pd.DataFrame(
-        [
+    """Part des (entreprise, exercice) qui ont chaque indicateur : repère les trous.
+
+    Un indicateur propre à un secteur (clé « sectors » dans indicators.yml) n'est
+    mesuré que sur les entreprises de ce secteur : les primes acquises ne
+    concernent que les assureurs. Nécessite la colonne « sector » pour en tenir compte.
+    """
+    pairs = gold[["cik", "fiscal_year"] + (["sector"] if "sector" in gold else [])]
+    pairs = pairs.drop_duplicates(["cik", "fiscal_year"])
+    rows = []
+    for ind in indicators:
+        scope = pairs
+        sectors = ind.get("sectors")
+        if sectors and "sector" in pairs:
+            scope = pairs[pairs["sector"].isin(sectors)]
+        have = gold[gold["indicator_id"] == ind["id"]][["cik", "fiscal_year"]].drop_duplicates()
+        have = have.merge(scope[["cik", "fiscal_year"]], on=["cik", "fiscal_year"])
+        total = len(scope)
+        rows.append(
             {
                 "indicator_id": ind["id"],
                 "indicator_name": ind["name"],
-                "company_years": int(counts.get(ind["id"], 0)),
+                "scope": ", ".join(sectors) if sectors else "all",
+                "company_years": len(have),
                 "total_company_years": total,
-                "coverage": round(counts.get(ind["id"], 0) / total, 3) if total else 0.0,
+                "coverage": round(len(have) / total, 3) if total else 0.0,
             }
-            for ind in indicators
-        ]
-    )
+        )
+    return pd.DataFrame(rows)
 
 
 def balance_sheet_check(gold: pd.DataFrame, tolerance: float = 0.01) -> pd.DataFrame:
-    """Vérifie l'identité comptable actif = passif + capitaux propres, par exercice.
+    """Vérifie l'identité comptable, par exercice :
 
-    Contrôle non bloquant : un écart signale souvent un concept mal choisi
-    (capitaux propres sans la part des minoritaires, passif total non déclaré…).
+        actif = passif + capitaux propres temporaires + capitaux propres totaux
+
+    Les capitaux propres totaux incluent la part des minoritaires (indicateur
+    total_equity ; à défaut, shareholders_equity). Les capitaux propres
+    temporaires (actions rachetables, fréquentes chez les assureurs) valent 0
+    s'ils ne sont pas déclarés. Contrôle non bloquant : un écart signale un
+    concept manquant ou mal choisi.
     """
-    wide = gold.pivot_table(
-        index=["cik", "entity_name", "fiscal_year"],
-        columns="indicator_id",
-        values="value",
-        aggfunc="first",
-    )
-    needed = ["total_assets", "total_liabilities", "shareholders_equity"]
-    if not set(needed) <= set(wide.columns):
-        return pd.DataFrame(columns=["cik", "entity_name", "fiscal_year", "gap_ratio", "passed"])
-    wide = wide.dropna(subset=needed).reset_index()
-    gap = wide["total_assets"] - (wide["total_liabilities"] + wide["shareholders_equity"])
-    wide["gap_ratio"] = (gap / wide["total_assets"]).abs().round(4)
-    wide["passed"] = wide["gap_ratio"] <= tolerance
-    return wide[["cik", "entity_name", "fiscal_year", "gap_ratio", "passed"]]
+    keys = [c for c in ["cik", "ticker", "entity_name", "fiscal_year"] if c in gold]
+    columns = keys + ["gap_ratio", "passed"]
+    wide = gold.assign(**{k: gold[k].fillna("") for k in keys if gold[k].dtype == object})
+    wide = wide.pivot_table(index=keys, columns="indicator_id", values="value", aggfunc="first")
+    if not {"total_assets", "total_liabilities"} <= set(wide.columns):
+        return pd.DataFrame(columns=columns)
+    equity = wide.get("total_equity", pd.Series(index=wide.index, dtype=float))
+    if "shareholders_equity" in wide:
+        equity = equity.fillna(wide["shareholders_equity"])
+    temporary = wide.get("temporary_equity", pd.Series(0.0, index=wide.index)).fillna(0.0)
+    wide = wide.assign(_equity=equity, _temporary=temporary)
+    wide = wide.dropna(subset=["total_assets", "total_liabilities", "_equity"]).reset_index()
+    gap = wide["total_assets"] - (wide["total_liabilities"] + wide["_temporary"] + wide["_equity"])
+    assets = wide["total_assets"].where(wide["total_assets"] > 0)  # actif nul : écart indéfini
+    wide["gap_ratio"] = (gap / assets).abs().round(4)
+    wide["passed"] = wide["gap_ratio"] <= tolerance  # NaN → False
+    return wide[columns]
