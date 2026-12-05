@@ -7,6 +7,7 @@ Plateforme de données financières pour FinRAG : les indicateurs extraits des r
 | Ingestion | Databricks (puis Azure Data Factory) | ✅ phase A |
 | Bronze → silver | Databricks, Delta Lake, Unity Catalog | ✅ phase A |
 | Gold : indicateurs annuels | Databricks | ✅ phase A |
+| Texte des 10-K : passages par section | Databricks | ✅ phase B, étapes 1-2 |
 | Comparaison PDF / XBRL | Databricks, LLM de FinRAG | à venir |
 | RAG et évaluation | Databricks Vector Search, MLflow | à venir |
 | Entrepôt | Snowflake + dbt | à venir |
@@ -48,6 +49,8 @@ src/finrequest/
   flatten.py   JSON companyfacts → lignes tabulaires
   quality.py   déduplication et contrôles de qualité
   gold.py      indicateurs annuels, couverture, identité comptable
+  filings.py   téléchargement des rapports 10-K (texte) et de leur annexe EX-13
+  sections.py  texte des 10-K : extraction, sections (Item 1, 1A, 7…), passages
 notebooks/     notebooks Databricks (format source .py)
 databricks.yml job du pipeline décrit en code (Databricks Asset Bundle)
 scripts/       ingestion depuis votre ordinateur (solution de repli)
