@@ -14,6 +14,9 @@ import requests
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 COMPANY_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+SUBMISSIONS_PAGE_URL = "https://data.sec.gov/submissions/{name}"
+ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession_nodash}/"
 
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
@@ -51,13 +54,13 @@ class EdgarClient:
             time.sleep(wait)
         self._last_request = time.monotonic()
 
-    def get_json(self, url: str) -> Any:
+    def _get(self, url: str) -> requests.Response:
         """GET avec limitation de débit et nouvelles tentatives (backoff exponentiel)."""
         for attempt in range(self.max_retries + 1):
             self._throttle()
             response = self.session.get(url, timeout=self.timeout)
             if response.status_code == 200:
-                return response.json()
+                return response
             if response.status_code == 404:
                 raise EdgarError(f"Introuvable : {url}")
             if response.status_code in RETRY_STATUSES and attempt < self.max_retries:
@@ -66,11 +69,33 @@ class EdgarClient:
             raise EdgarError(f"HTTP {response.status_code} pour {url}")
         raise EdgarError(f"Échec après {self.max_retries} tentatives : {url}")
 
+    def get_json(self, url: str) -> Any:
+        return self._get(url).json()
+
+    def get_bytes(self, url: str) -> bytes:
+        return self._get(url).content
+
+    def get_text(self, url: str) -> str:
+        response = self._get(url)
+        return response.content.decode(response.encoding or "utf-8", errors="replace")
+
     def ticker_to_cik(self) -> dict[str, int]:
         """Correspondance symbole boursier → CIK (identifiant SEC de l'entreprise)."""
         data = self.get_json(TICKERS_URL)
-        return {row["ticker"].upper(): int(row["cik_str"]) for row in data.values()}
+        mapping: dict[str, int] = {}
+        for row in data.values():
+            # Un symbole peut apparaître plusieurs fois (filiales qui émettent des titres) :
+            # la table est triée par importance, la société mère vient en premier.
+            mapping.setdefault(row["ticker"].upper(), int(row["cik_str"]))
+        return mapping
 
     def company_facts(self, cik: int) -> dict[str, Any]:
         """Tous les faits XBRL déclarés par une entreprise, toutes années confondues."""
         return self.get_json(COMPANY_FACTS_URL.format(cik=cik))
+
+    def submissions(self, cik: int) -> dict[str, Any]:
+        """Historique des dépôts d'une entreprise (dépôts récents + pages plus anciennes)."""
+        return self.get_json(SUBMISSIONS_URL.format(cik=cik))
+
+    def submissions_page(self, name: str) -> dict[str, Any]:
+        return self.get_json(SUBMISSIONS_PAGE_URL.format(name=name))
