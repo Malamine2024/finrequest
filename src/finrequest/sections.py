@@ -30,15 +30,33 @@ ITEM_RE = re.compile(
     r"^[ \t]*item[ \t ]*(\d{1,2}[a-c]?)[ \t ]*[.:\-–—]?[ \t ]*(.{0,120})$",
     re.IGNORECASE | re.MULTILINE,
 )
-MDNA_RE = re.compile(
-    r"^[ \t]*management['’]s discussion and analysis(?: of financial condition)?[^\n]{0,80}$",
-    re.IGNORECASE | re.MULTILINE,
+# Repli par titre, quand le plan « Item X » n'est pas suivi (annexe EX-13, Citigroup,
+# Morgan Stanley…). Une ligne doit correspondre entièrement à l'un de ces titres ;
+# « Risk Factors (continued) » (en-tête de page) ne correspond donc pas.
+_ITEM_PREFIX = r"(?:item\s*\d{1,2}[a-c]?\s*[.:\-–—]?\s*\|?\s*)?"
+SECTION_TITLES = {
+    "mdna": _ITEM_PREFIX
+    + r"(?:management['’]s discussion (?:and|&) analysis"
+    + r"(?: of financial condition(?: and results of operations)?)?|financial review)",
+    "risk_factors": _ITEM_PREFIX + r"risk factors",
+    "business": _ITEM_PREFIX + r"(?:business|description of business)",
+}
+# Titres qui ferment une section : ce qui suit n'en fait plus partie.
+BOUNDARY_TITLES = _ITEM_PREFIX + (
+    r"(?:properties|legal proceedings|unresolved staff comments|cybersecurity"
+    r"|mine safety disclosures"
+    r"|quantitative and qualitative disclosures? about (?:market )?risk"
+    r"|financial statements and supplementary data|controls and procedures|selected financial data"
+    r"|market for (?:the )?registrant['’]s common equity.*"
+    r"|report of independent registered public accounting firm"
+    r"|report of management on internal control over financial reporting"
+    r"|consolidated (?:balance sheets?|statements? of (?:income|operations|financial condition)))"
 )
-MDNA_END_RE = re.compile(
-    r"^[ \t]*(report of independent registered public accounting firm"
-    r"|consolidated (?:balance sheets?|statements? of (?:income|financial condition)))",
-    re.IGNORECASE | re.MULTILINE,
-)
+_TITLE_RES = {
+    name: re.compile(rf"^\s*{pattern}\s*$", re.IGNORECASE)
+    for name, pattern in SECTION_TITLES.items()
+} | {"boundary": re.compile(rf"^\s*{BOUNDARY_TITLES}\s*$", re.IGNORECASE)}
+MAX_TITLE_CHARS = 120
 MIN_SECTION_CHARS = 1_500  # en dessous : une entrée de table des matières, pas une section
 
 
@@ -79,48 +97,78 @@ def _item_headings(text: str) -> list[tuple[str, int]]:
     return kept
 
 
+def _title_blocks(text: str) -> list[tuple[str, int, int]]:
+    """Titres reconnus (section ou limite), avec la longueur du bloc qui suit chacun.
+
+    Les titres répétés à la suite (en-têtes de page « Management's Discussion and
+    Analysis » de Morgan Stanley) ne comptent qu'une fois. Renvoie (label, début, fin).
+    """
+    hits: list[tuple[str, int]] = []
+    pos = 0
+    for line in text.split("\n"):
+        if len(line) <= MAX_TITLE_CHARS:
+            label = next((n for n, r in _TITLE_RES.items() if r.match(line)), None)
+            if label and (not hits or hits[-1][0] != label):
+                hits.append((label, pos))
+        pos += len(line) + 1
+    return [
+        (label, start, hits[i + 1][1] if i + 1 < len(hits) else len(text))
+        for i, (label, start) in enumerate(hits)
+    ]
+
+
 def split_sections(text: str) -> list[dict[str, Any]]:
     """Découpe un document en sections : [{"section", "item", "start", "text"}].
 
-    Les parties non reconnues sont gardées sous la section « other », pour ne
-    rien perdre ; seules les sections reconnues serviront aux filtres de recherche.
+    1. Plan « Item X » du 10-K (table des matières et renvois courts écartés).
+    2. Pour une section recherchée qui n'y est pas : repli par titre. Parmi les
+       occurrences du titre, on retient celle qui ouvre le plus long bloc avant
+       le titre suivant : une table des matières n'ouvre que des blocs courts
+       (Citigroup : « RISK FACTORS » au sommaire, puis la vraie section bien plus loin).
+    Les parties non reconnues sont gardées sous « other », pour ne rien perdre.
     """
+    starts: list[tuple[str, int]] = []  # (section, début)
+    found: set[str] = set()
+    seen_items: set[str] = set()
     headings = _item_headings(text)
-    seen: set[str] = set()
-    starts: list[tuple[str | None, int]] = []
+    item_at = {start: item for item, start in headings}
     for item, start in headings:
-        if item in seen:  # renvois internes (« voir Item 7 ») : on garde la première vraie section
+        if item in seen_items:  # renvois internes : on garde la première vraie section
             continue
-        seen.add(item)
-        starts.append((item, start))
+        seen_items.add(item)
+        section = ITEM_SECTIONS.get(item, "other")
+        starts.append((section, start))
+        found.add(section)
 
-    if "7" not in seen:
-        # Pas d'« Item 7 » : on cherche le rapport de gestion par son titre (EX-13, banques).
-        mdna = next(
-            (m for m in MDNA_RE.finditer(text) if len(text) - m.start() >= MIN_SECTION_CHARS),
-            None,
-        )
-        if mdna:
-            starts.append(("MDNA", mdna.start()))
-            end = MDNA_END_RE.search(text, mdna.end())
-            if end:
-                starts.append((None, end.start()))
+    blocks = _title_blocks(text)
+    for section in SECTION_TITLES:
+        if section in found:
+            continue
+        candidates = [b for b in blocks if b[0] == section and b[2] - b[1] >= MIN_SECTION_CHARS]
+        if not candidates:
+            continue
+        _, start, end = max(candidates, key=lambda b: b[2] - b[1])
+        starts.append((section, start))
+        starts.append(("other", end))  # la section s'arrête au titre suivant
+        found.add(section)
 
-    starts.sort(key=lambda s: s[1])
-    if not starts or starts[0][1] > 0:
-        starts.insert(0, (None, 0))
+    # Une seule section par position ; une section reconnue l'emporte sur « other ».
+    by_pos: dict[int, str] = {}
+    for section, start in starts:
+        if by_pos.get(start) in (None, "other"):
+            by_pos[start] = section
+    by_pos.setdefault(0, "other")
+    starts = sorted(((s, p) for p, s in by_pos.items()), key=lambda s: s[1])
 
     sections = []
-    for i, (item, start) in enumerate(starts):
+    for i, (section, start) in enumerate(starts):
         end = starts[i + 1][1] if i + 1 < len(starts) else len(text)
         body = text[start:end].strip()
         if not body:
             continue
-        if item == "MDNA":
-            section = "mdna"
-        else:
-            section = ITEM_SECTIONS.get(item, "other") if item else "other"
-        sections.append({"section": section, "item": item, "start": start, "text": body})
+        sections.append(
+            {"section": section, "item": item_at.get(start), "start": start, "text": body}
+        )
     return sections
 
 
