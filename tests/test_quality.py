@@ -61,3 +61,34 @@ def test_to_records_turns_nan_into_none():
     assert assets["period_start"] is None  # et non la chaîne « nan »
     assert isinstance(assets["fiscal_year"], int)
     assert isinstance(assets["value"], float)
+
+
+def test_proxy_statement_facts_are_excluded_before_dedup():
+    # Cas réel (Schwab 2023) : la circulaire DEF 14A, déposée en dernier, reprend
+    # le résultat net en millions ; sans filtre, la déduplication la garderait.
+    from finrequest.quality import keep_financial_statement_forms
+
+    base = {
+        "cik": 316709,
+        "taxonomy": "us-gaap",
+        "concept": "NetIncomeLoss",
+        "unit": "USD",
+        "period_start": "2023-01-01",
+        "period_end": "2023-12-31",
+    }
+    raw = pd.DataFrame(
+        [
+            {**base, "value": 5.067e9, "form": "10-K", "filed": "2026-02-25", "accession": "K"},
+            {**base, "value": 5.067e6, "form": "DEF 14A", "filed": "2026-04-06", "accession": "P"},
+        ]
+    )
+    assert deduplicate(raw).iloc[0]["form"] == "DEF 14A"  # le piège, sans filtre
+    kept = deduplicate(keep_financial_statement_forms(raw))
+    assert len(kept) == 1
+    assert kept.iloc[0]["value"] == 5.067e9
+
+
+def test_check_flags_other_forms():
+    df = deduplicate(facts())
+    df.loc[0, "form"] = "DEF 14A"
+    assert by_name(run_checks(df))["financial_statement_forms_only"].failed_rows == 1

@@ -4,7 +4,8 @@
 # MAGIC
 # MAGIC 1. Lit, pour chaque entreprise, le fichier bronze le plus récent.
 # MAGIC 2. Aplatit le JSON en une ligne par fait, en gardant les concepts de `src/finrequest/data/indicators.yml`.
-# MAGIC 3. Déduplique : un fait redéclaré dans plusieurs dépôts garde sa déclaration la plus récente.
+# MAGIC 3. Ne garde que les rapports financiers (10-K, 10-Q…), puis déduplique : un fait redéclaré
+# MAGIC    dans plusieurs rapports garde sa déclaration la plus récente.
 # MAGIC 4. Lance les contrôles de qualité, les consigne dans `finrequest_silver.quality_checks`,
 # MAGIC    et arrête le pipeline si un contrôle bloquant échoue.
 # MAGIC 5. Écrit la table Delta `finrequest_silver.xbrl_facts`.
@@ -32,7 +33,13 @@ from pyspark.sql import functions as F
 
 from finrequest.config import indicator_concepts
 from finrequest.flatten import FACT_COLUMNS, FACT_SCHEMA_DDL, flatten_company_facts
-from finrequest.quality import checks_to_frame, deduplicate, run_checks, to_records
+from finrequest.quality import (
+    checks_to_frame,
+    deduplicate,
+    keep_financial_statement_forms,
+    run_checks,
+    to_records,
+)
 
 # COMMAND ----------
 
@@ -59,13 +66,22 @@ for path in latest.values():
         rows.append(row)
 
 raw = pd.DataFrame(rows, columns=FACT_COLUMNS + ["source_file"])
-facts = deduplicate(raw)
-print(f"{len(raw):,} faits bruts → {len(facts):,} après déduplication")
+statements = keep_financial_statement_forms(raw)
+print(f"{len(raw) - len(statements):,} faits écartés : hors rapports financiers (DEF 14A, 8-K…)")
+facts = deduplicate(statements)
+print(f"{len(raw):,} faits bruts → {len(statements):,} issus des rapports → {len(facts):,} après déduplication")
 
 # COMMAND ----------
 
 # Contrôles de qualité
-BLOCKING = {"not_null:cik", "not_null:concept", "not_null:value", "unique_period_key", "period_end_is_date"}
+BLOCKING = {
+    "not_null:cik",
+    "not_null:concept",
+    "not_null:value",
+    "unique_period_key",
+    "period_end_is_date",
+    "financial_statement_forms_only",
+}
 
 report = checks_to_frame(run_checks(facts))
 report["run_id"] = run_id
