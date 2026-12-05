@@ -101,3 +101,66 @@ def test_chunk_index_is_unique_within_document():
     rows = document_chunks(tenk_html(), {"document": "d.htm"})
     assert [r["chunk_index"] for r in rows] == list(range(len(rows)))
     assert [r["char_start"] for r in rows] == sorted(r["char_start"] for r in rows)
+
+
+def _sections(html: str) -> dict[str, str]:
+    found = split_sections(html_to_text(html))
+    return {s["section"]: s["text"] for s in found if s["section"] != "other"}
+
+
+def test_citigroup_layout_longest_block_wins_over_table_of_contents():
+    # Sommaire : « MANAGEMENT'S DISCUSSION AND ANALYSIS » puis « RISK FACTORS » ;
+    # vraie MD&A ensuite, puis la vraie section des risques, bien plus loin.
+    html = f"""<html><body>
+    <p>MANAGEMENT’S DISCUSSION AND ANALYSIS</p><p>RISK FACTORS</p><p>Overview {FILLER}</p>
+    <p>MANAGEMENT’S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS</p>
+    <p>Citi revenues rose on Services. {FILLER} {FILLER}</p>
+    <p>RISK FACTORS</p><p>Macroeconomic risks could hurt Citi. {FILLER} {FILLER} {FILLER}</p>
+    <p>Report of Independent Registered Public Accounting Firm</p><p>{FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert "Citi revenues rose" in s["mdna"]
+    assert s["risk_factors"].startswith("RISK FACTORS\nMacroeconomic risks")
+    assert "Independent Registered" not in s["risk_factors"]
+
+
+def test_morgan_stanley_layout_repeated_page_headers():
+    html = f"""<html><body>
+    <p>Business</p><p>Risk Factors</p>
+    <p>Business</p><p>Morgan Stanley is a global financial services firm. {FILLER}</p>
+    <p>Risk Factors</p><p>Market risk could reduce our revenues. {FILLER}</p>
+    <p>Management’s Discussion and Analysis</p><p>Net revenues increased. {FILLER}</p>
+    <p>Management’s Discussion and Analysis</p><p>Wealth Management results improved. {FILLER}</p>
+    <p>Report of Independent Registered Public Accounting Firm</p><p>{FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert set(s) == {"business", "risk_factors", "mdna"}
+    assert "global financial services firm" in s["business"]
+    assert "Market risk" in s["risk_factors"] and "Net revenues" not in s["risk_factors"]
+    # en-têtes de page répétés : la MD&A garde ses deux pages
+    assert "Net revenues increased" in s["mdna"] and "Wealth Management results" in s["mdna"]
+
+
+def test_wells_fargo_annual_report_financial_review_and_continued_headers():
+    html = f"""<html><body>
+    <p>Financial Review</p><p>Risk Factors</p>
+    <p>Financial Review</p><p>Wells Fargo net income increased. {FILLER} {FILLER}</p>
+    <p>Risk Factors</p><p>Operational risks. {FILLER}</p>
+    <p>Risk Factors (continued)</p><p>Credit risks. {FILLER}</p>
+    <p>Controls and Procedures</p><p>{FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert "net income increased" in s["mdna"] and "Operational risks" not in s["mdna"]
+    assert "Operational risks" in s["risk_factors"] and "Credit risks" in s["risk_factors"]
+    assert "Controls and Procedures" not in s["risk_factors"]
+
+
+def test_short_cross_reference_item_is_not_a_section():
+    # U.S. Bancorp : le 10-K renvoie au rapport annuel pour les risques
+    html = f"""<html><body>
+    <p>Item 1. Business</p><p>We are a bank. {FILLER}</p>
+    <p>Item 1A. Risk Factors</p><p>See Risk Factors in the Annual Report.</p>
+    <p>Item 2. Properties</p><p>{FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert "business" in s and "risk_factors" not in s
