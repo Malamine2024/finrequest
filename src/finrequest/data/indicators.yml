@@ -1,6 +1,8 @@
 # Indicateurs suivis et concepts XBRL qui les portent.
 # Les entreprises n'emploient pas toutes le même concept : la liste « concepts »
 # est ordonnée par préférence ; la couche gold prendra le premier disponible.
+# « sectors » (facultatif) : l'indicateur ne concerne que ces secteurs ; sa
+# couverture n'est mesurée que sur les entreprises de ces secteurs.
 indicators:
   - id: total_assets
     name: Actif total
@@ -14,13 +16,29 @@ indicators:
     name: Capitaux propres
     period: instant
     concepts: [StockholdersEquity, StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest]
+  - id: total_equity
+    name: Capitaux propres totaux (y compris minoritaires)
+    period: instant
+    concepts: [StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest, StockholdersEquity]
+  - id: temporary_equity
+    name: Capitaux propres temporaires (actions rachetables)
+    period: instant
+    concepts:
+      - TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests
+      - TemporaryEquityCarryingAmountAttributableToParent
+      - RedeemableNoncontrollingInterestEquityCarryingAmount
   - id: cash
     name: Trésorerie et équivalents
     period: instant
-    concepts: [CashAndCashEquivalentsAtCarryingValue, CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents]
+    concepts:
+      - CashAndCashEquivalentsAtCarryingValue
+      - CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents
+      - CashAndDueFromBanks
+      - Cash
   - id: deposits
     name: Dépôts (banques)
     period: instant
+    sectors: [bank]
     concepts: [Deposits]
   - id: revenue
     name: Revenus
@@ -29,14 +47,17 @@ indicators:
   - id: net_interest_income
     name: Revenu net d'intérêts (banques)
     period: duration
+    sectors: [bank]
     concepts: [InterestIncomeExpenseNet, InterestIncomeExpenseAfterProvisionForLoanLoss]
   - id: credit_loss_provision
     name: Provision pour pertes sur créances
     period: duration
+    sectors: [bank]
     concepts: [ProvisionForLoanLeaseAndOtherLosses, ProvisionForLoanAndLeaseLosses, CreditLossExpenseReversal]
   - id: premiums_earned
     name: Primes acquises (assureurs)
     period: duration
+    sectors: [insurance]
     concepts: [PremiumsEarnedNet]
   - id: net_income
     name: Résultat net
@@ -53,7 +74,7 @@ indicators:
   - id: dividends_per_share
     name: Dividende déclaré par action
     period: duration
-    concepts: [CommonStockDividendsPerShareDeclared]
+    concepts: [CommonStockDividendsPerShareDeclared, CommonStockDividendsPerShareCashPaid]
   - id: shares_outstanding
     name: Actions en circulation
     period: instant

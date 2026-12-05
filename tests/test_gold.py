@@ -118,26 +118,89 @@ def test_real_indicator_config_runs(facts):
     assert set(gold["indicator_id"]) == {"total_assets", "revenue", "shares_outstanding"}
 
 
+def _wide_rows(year, **values):
+    return [
+        {"cik": 1, "entity_name": "CO", "fiscal_year": year, "indicator_id": k, "value": v}
+        for k, v in values.items()
+    ]
+
+
 def test_balance_sheet_check():
     from finrequest.gold import balance_sheet_check
 
-    rows = []
-    for year, assets, liab, equity in [(2022, 100.0, 90.0, 10.0), (2023, 100.0, 80.0, 10.0)]:
-        for ind, val in [
-            ("total_assets", assets),
-            ("total_liabilities", liab),
-            ("shareholders_equity", equity),
-        ]:
-            rows.append(
-                {
-                    "cik": 1,
-                    "entity_name": "CO",
-                    "fiscal_year": year,
-                    "indicator_id": ind,
-                    "value": val,
-                }
-            )
+    rows = _wide_rows(
+        2022, total_assets=100.0, total_liabilities=90.0, shareholders_equity=10.0
+    ) + _wide_rows(2023, total_assets=100.0, total_liabilities=80.0, shareholders_equity=10.0)
     check = balance_sheet_check(pd.DataFrame(rows)).set_index("fiscal_year")
     assert bool(check.loc[2022, "passed"]) is True
     assert bool(check.loc[2023, "passed"]) is False
     assert check.loc[2023, "gap_ratio"] == 0.1
+
+
+def test_balance_sheet_uses_minority_and_temporary_equity():
+    from finrequest.gold import balance_sheet_check
+
+    # Capitaux propres du groupe 10, minoritaires 5, temporaires 3 : 82 + 3 + 15 = 100
+    rows = _wide_rows(
+        2023,
+        total_assets=100.0,
+        total_liabilities=82.0,
+        shareholders_equity=10.0,
+        total_equity=15.0,
+        temporary_equity=3.0,
+    )
+    check = balance_sheet_check(pd.DataFrame(rows))
+    assert bool(check.iloc[0]["passed"]) is True
+
+
+def test_balance_sheet_zero_assets_is_not_infinite():
+    from finrequest.gold import balance_sheet_check
+
+    rows = _wide_rows(2008, total_assets=0.0, total_liabilities=5.0, shareholders_equity=1.0)
+    check = balance_sheet_check(pd.DataFrame(rows))
+    assert pd.isna(check.iloc[0]["gap_ratio"])
+    assert bool(check.iloc[0]["passed"]) is False
+
+
+def test_nearby_year_ends_are_merged():
+    # Goldman Sachs 2008 : des faits annuels finissent le 28 nov., d'autres le 30 nov.
+    facts = pd.DataFrame(
+        [
+            fact(7, "NetIncomeLoss", "2008-11-28", 2.0, start="2007-12-01"),
+            fact(7, "Revenues", "2008-11-28", 22.0, start="2007-12-01"),
+            fact(7, "Assets", "2008-11-30", 885.0),
+            fact(7, "NetIncomeLoss", "2007-11-30", 11.0, start="2006-12-01"),
+        ]
+    )
+    indicators = INDICATORS + [
+        {
+            "id": "net_income",
+            "name": "Résultat net",
+            "period": "duration",
+            "concepts": ["NetIncomeLoss"],
+        },
+    ]
+    gold = annual_indicators(facts, indicators)
+    y2008 = gold[gold["fiscal_year"] == 2008]
+    assert set(y2008["fiscal_year_end"]) == {"2008-11-28"}
+    assert set(y2008["indicator_id"]) == {"revenue", "net_income", "total_assets"}
+    assert not gold.duplicated(["cik", "fiscal_year", "indicator_id"]).any()
+
+
+def test_coverage_by_sector():
+    gold = pd.DataFrame(
+        [
+            {"cik": 1, "fiscal_year": 2023, "sector": "insurance", "indicator_id": "premiums"},
+            {"cik": 1, "fiscal_year": 2023, "sector": "insurance", "indicator_id": "assets"},
+            {"cik": 2, "fiscal_year": 2023, "sector": "bank", "indicator_id": "assets"},
+        ]
+    )
+    indicators = [
+        {"id": "premiums", "name": "Primes", "sectors": ["insurance"]},
+        {"id": "assets", "name": "Actif"},
+    ]
+    cov = coverage(gold, indicators).set_index("indicator_id")
+    assert cov.loc["premiums", "coverage"] == 1.0
+    assert cov.loc["premiums", "total_company_years"] == 1
+    assert cov.loc["assets", "coverage"] == 1.0
+    assert cov.loc["assets", "total_company_years"] == 2
