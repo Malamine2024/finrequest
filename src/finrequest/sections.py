@@ -46,7 +46,7 @@ BOUNDARY_TITLES = _ITEM_PREFIX + (
     r"(?:properties|legal proceedings|unresolved staff comments|cybersecurity"
     r"|mine safety disclosures"
     r"|quantitative and qualitative disclosures? about (?:market )?risk"
-    r"|financial statements and supplementary data|controls and procedures|selected financial data"
+    r"|financial statements and supplementary data|controls and procedures"
     r"|market for (?:the )?registrant['’]s common equity.*"
     r"|report of independent registered public accounting firm"
     r"|report of management on internal control over financial reporting"
@@ -86,14 +86,18 @@ def html_to_text(html: bytes | str) -> str:
     return text
 
 
-def _item_headings(text: str) -> list[tuple[str, int]]:
-    """Titres « Item X » plausibles : (numéro, position), table des matières exclue."""
+def _item_headings(text: str) -> list[tuple[str, int, int]]:
+    """Titres « Item X » plausibles : (numéro, position, longueur du bloc qui suit).
+
+    Un titre suivi de moins de MIN_SECTION_CHARS avant le suivant est une ligne de
+    table des matières ou un renvoi : il est écarté.
+    """
     found = [(m.group(1).upper(), m.start()) for m in ITEM_RE.finditer(text)]
     kept = []
     for i, (item, start) in enumerate(found):
         end = found[i + 1][1] if i + 1 < len(found) else len(text)
-        if end - start >= MIN_SECTION_CHARS:  # une vraie section, pas une ligne de sommaire
-            kept.append((item, start))
+        if end - start >= MIN_SECTION_CHARS:
+            kept.append((item, start, end - start))
     return kept
 
 
@@ -127,30 +131,36 @@ def split_sections(text: str) -> list[dict[str, Any]]:
        (Citigroup : « RISK FACTORS » au sommaire, puis la vraie section bien plus loin).
     Les parties non reconnues sont gardées sous « other », pour ne rien perdre.
     """
+    # 1. Plan « Item X » : pour chaque numéro, l'occurrence qui ouvre le plus long bloc
+    #    (Goldman Sachs : « Item 8 » apparaît au sommaire avec assez de texte pour passer
+    #    le seuil, puis comme vraie section bien plus loin).
+    best: dict[str, tuple[int, int]] = {}
+    for item, start, length in _item_headings(text):
+        if item not in best or length > best[item][1]:
+            best[item] = (start, length)
+    item_at = {start: item for item, (start, _) in best.items()}
     starts: list[tuple[str, int]] = []  # (section, début)
-    found: set[str] = set()
-    seen_items: set[str] = set()
-    headings = _item_headings(text)
-    item_at = {start: item for item, start in headings}
-    for item, start in headings:
-        if item in seen_items:  # renvois internes : on garde la première vraie section
-            continue
-        seen_items.add(item)
+    item_length: dict[str, int] = {}  # longueur d'une section trouvée par son Item
+    for item, (start, length) in best.items():
         section = ITEM_SECTIONS.get(item, "other")
         starts.append((section, start))
-        found.add(section)
+        if section != "other":
+            item_length[section] = length
 
+    # 2. Repli par titre : section absente du plan, ou trouvée seulement sous forme
+    #    d'un court renvoi (Truist : « Item 7 » de 13 000 caractères, vraie MD&A
+    #    titrée ailleurs). Le titre l'emporte s'il ouvre un bloc au moins 4 fois plus long.
     blocks = _title_blocks(text)
     for section in SECTION_TITLES:
-        if section in found:
-            continue
         candidates = [b for b in blocks if b[0] == section and b[2] - b[1] >= MIN_SECTION_CHARS]
         if not candidates:
             continue
         _, start, end = max(candidates, key=lambda b: b[2] - b[1])
+        if section in item_length and end - start < 4 * item_length[section]:
+            continue
+        starts = [("other", s) if sec == section else (sec, s) for sec, s in starts]
         starts.append((section, start))
         starts.append(("other", end))  # la section s'arrête au titre suivant
-        found.add(section)
 
     # Une seule section par position ; une section reconnue l'emporte sur « other ».
     by_pos: dict[int, str] = {}

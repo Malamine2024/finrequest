@@ -164,3 +164,44 @@ def test_short_cross_reference_item_is_not_a_section():
     </body></html>"""
     s = _sections(html)
     assert "business" in s and "risk_factors" not in s
+
+
+def test_goldman_layout_real_item_8_ends_mdna():
+    # « Item 8 » du sommaire est suivi d'assez de texte pour passer le seuil :
+    # c'est pourtant la seconde occurrence, plus longue, qui est la vraie section.
+    html = f"""<html><body>
+    <p>Item 7. Management's Discussion and Analysis</p><p>Item 8. Financial Statements</p>
+    <p>Forward-looking statements. {FILLER}</p>
+    <p>Item 1A. Risk Factors</p><p>Risks. {FILLER}</p>
+    <p>Item 7. Management's Discussion and Analysis</p><p>Net revenues rose. {FILLER} {FILLER}</p>
+    <p>Item 8. Financial Statements and Supplementary Data</p>
+    <p>Consolidated statements. {FILLER} {FILLER} {FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert "Net revenues rose" in s["mdna"] and "Consolidated statements" not in s["mdna"]
+    assert "Consolidated statements" in s["financial_statements"]
+
+
+def test_truist_layout_title_overrides_short_item_cross_reference():
+    html = f"""<html><body>
+    <p>Item 1A. Risk Factors</p><p>Risks. {FILLER}</p>
+    <p>Item 7. Management's Discussion and Analysis</p><p>See the MD&amp;A below. {FILLER}</p>
+    <p>Item 7A. Quantitative and Qualitative Disclosures About Market Risk</p><p>{FILLER}</p>
+    <p>Management's Discussion and Analysis of Financial Condition and Results of Operations</p>
+    <p>Net interest income declined. {FILLER * 6}</p>
+    <p>Report of Independent Registered Public Accounting Firm</p><p>{FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert "Net interest income declined" in s["mdna"]
+    assert "See the MD&A below" not in s["mdna"]
+    assert "Independent Registered" not in s["mdna"]
+
+
+def test_selected_financial_data_does_not_cut_mdna():
+    html = f"""<html><body>
+    <p>Management’s Discussion and Analysis</p><p>Overview. {FILLER}</p>
+    <p>Selected Financial Data</p><p>Net income | 6,300</p><p>Results improved. {FILLER}</p>
+    <p>Report of Independent Registered Public Accounting Firm</p><p>{FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert "Results improved" in s["mdna"]
