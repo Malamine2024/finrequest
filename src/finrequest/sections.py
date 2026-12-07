@@ -89,13 +89,20 @@ def html_to_text(html: bytes | str) -> str:
 def _item_headings(text: str) -> list[tuple[str, int, int]]:
     """Titres « Item X » plausibles : (numéro, position, longueur du bloc qui suit).
 
-    Un titre suivi de moins de MIN_SECTION_CHARS avant le suivant est une ligne de
-    table des matières ou un renvoi : il est écarté.
+    Les en-têtes de page répétés sont regroupés avec le titre qu'ils répètent. Un titre
+    suivi de moins de MIN_SECTION_CHARS avant l'Item suivant est une ligne de table des
+    matières ou un renvoi : il est écarté.
     """
     found = [(m.group(1).upper(), m.start()) for m in ITEM_RE.finditer(text)]
+    # Un même Item répété à la suite est un en-tête de page (Aflac : « Item 7. Management's
+    # Discussion… » en haut de chaque page de la MD&A) : on ne garde que le premier, et le
+    # bloc court jusqu'au prochain Item différent.
+    runs = [
+        (item, start) for i, (item, start) in enumerate(found) if i == 0 or found[i - 1][0] != item
+    ]
     kept = []
-    for i, (item, start) in enumerate(found):
-        end = found[i + 1][1] if i + 1 < len(found) else len(text)
+    for i, (item, start) in enumerate(runs):
+        end = runs[i + 1][1] if i + 1 < len(runs) else len(text)
         if end - start >= MIN_SECTION_CHARS:
             kept.append((item, start, end - start))
     return kept

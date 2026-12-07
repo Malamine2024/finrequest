@@ -205,3 +205,22 @@ def test_selected_financial_data_does_not_cut_mdna():
     </body></html>"""
     s = _sections(html)
     assert "Results improved" in s["mdna"]
+
+
+def test_aflac_layout_repeated_item_page_headers():
+    # Chaque page de la MD&A commence par « 33 » puis « Item 7. Management's… » :
+    # la section doit commencer au vrai titre et garder toutes ses pages.
+    pages = "".join(
+        f"<p>{n}</p><p>Item 7. Management's Discussion and Analysis</p><p>Page {n}. {FILLER}</p>"
+        for n in range(31, 36)
+    )
+    html = f"""<html><body>
+    <p>Item 1A. Risk Factors</p><p>Risks. {FILLER}</p>
+    <p>Item 7. Management's Discussion and Analysis</p><p>Overview of results. {FILLER}</p>
+    {pages}
+    <p>Item 8. Financial Statements and Supplementary Data</p><p>Statements. {FILLER}</p>
+    </body></html>"""
+    s = _sections(html)
+    assert s["mdna"].startswith("Item 7. Management's Discussion and Analysis\nOverview")
+    assert all(f"Page {n}." in s["mdna"] for n in range(31, 36))
+    assert "Statements." not in s["mdna"]
