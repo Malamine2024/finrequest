@@ -152,3 +152,54 @@ def test_fullwidth_brackets_gpt_oss():
     assert passage_labels(answer) == ["S4", "S3"]
     v = verify(answer, GOLD, SOURCES)
     assert v.cited == ["S4", "S3"] and v.xbrl[0]["status"] == "exact"
+
+
+# --- B10.1 : réponses réelles du 8 décembre 2026 (comparaison de 7 h 40) ---------------
+
+WFC_C = {
+    "WFC:net_income:2024": 19_722e6,
+    "WFC:total_assets:2024": 1_929_845e6,
+    "C:net_income:2024": 12_682e6,
+    "C:total_assets:2024": 2_352_945e6,
+}
+
+
+def test_citations_on_the_next_line_gpt_oss():
+    # GPT-OSS : les citations ouvrent la ligne suivante (4 « no_number » à tort en B10).
+    answer = (
+        "In fiscal 2024:\n\n"
+        "- **Wells Fargo** reported net income of **$19.7 billion** and total assets of "
+        "**$1.93 trillion**. \n [XBRL:WFC:net_income:2024] [XBRL:WFC:total_assets:2024]\n\n"
+        "- **Citigroup** reported net income of **$12.7 billion** and total assets of "
+        "**$2.35 trillion**. \n [XBRL:C:net_income:2024] [XBRL:C:total_assets:2024]\n\n"
+        "Thus, Wells Fargo's 2024 net income was about $7 billion higher."
+    )
+    v = verify(answer, WFC_C, {})
+    assert [c["status"] for c in v.xbrl] == ["exact"] * 4 and v.reliable
+
+
+def test_citation_after_text_does_not_reach_previous_sentence():
+    # Une citation précédée de texte reste dans sa phrase : pas de montant → no_number.
+    answer = "Net income was $19.7 billion. It grew strongly [XBRL:WFC:net_income:2024]."
+    assert verify(answer, WFC_C, {}).xbrl[0]["status"] == "no_number"
+
+
+ALL = {"ALL:net_income:2024": 4_666e6, "ALL:net_income:2023": -188e6}  # valeurs d'exemple
+
+
+def test_loss_written_as_positive_amount_gpt_oss():
+    # GPT-OSS : « up from a loss of $0.19 billion » pour une valeur gold de -188 M$.
+    answer = (
+        "* **Net income rose to $4.67 billion in 2024**, up from a loss of $0.19 billion "
+        "in 2023[XBRL:ALL:net_income:2024][XBRL:ALL:net_income:2023]."
+    )
+    v = verify(answer, ALL, {})
+    assert [c["status"] for c in v.xbrl] == ["exact", "exact"] and v.reliable
+
+
+def test_negative_value_needs_a_sign_or_the_word_loss():
+    assert verify("Net income was -$188 million [XBRL:ALL:net_income:2023].", ALL, {}).reliable
+    assert verify("Net loss of ($188 million) [XBRL:ALL:net_income:2023].", ALL, {}).reliable
+    # Une perte présentée comme un bénéfice reste une erreur.
+    v = verify("Net income was $188 million [XBRL:ALL:net_income:2023].", ALL, {})
+    assert v.xbrl[0]["status"] == "mismatch" and not v.reliable

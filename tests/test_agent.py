@@ -412,3 +412,37 @@ def test_default_model_is_gpt_oss():
     from finrequest.agent import DEFAULT_MODEL
 
     assert DEFAULT_MODEL == "databricks-gpt-oss-120b"
+
+
+# --- B10.1 : recherche vide, section market_risk ----------------------------------
+
+
+def test_empty_search_gets_advice_and_does_not_count():
+    # BAC (B10) : la relance menait à market_risk, vide pour 22 entreprises sur 30.
+    llm = FakeLLM(
+        [
+            _search("1", "interest rate risk", "risk_factors"),
+            _search("2", "interest rate risk", "market_risk"),
+            _message("Draft."),
+            _search("3", "interest rate risk management", "mdna"),
+            _message("Final [S1][S7]."),
+        ]
+    )
+    calls = iter([[_passage(f"c{i}") for i in range(6)], [], [_passage("c9")]])
+    result = _agent(llm, search=lambda **kw: next(calls)).ask("BAC rate risks?")
+    empty = result.steps[1]
+    assert empty["n_results"] == 0 and empty["error"] is None  # pas une erreur d'outil
+    advice = json.loads(llm.requests[2]["messages"][-1]["content"])["no_results"]
+    assert 'use section "mdna"' in advice  # le conseil est reçu par le LLM
+    # La recherche vide ne compte pas : la relance a eu lieu, puis la recherche mdna.
+    assert len(result.nudges) == 1 and result.searches == 2
+    assert result.answer == "Final [S1][S7]."
+
+
+def test_prompt_and_nudge_point_to_mdna_for_interest_rate_risk():
+    from finrequest.agent import SECOND_SEARCH
+
+    prompt = system_prompt(COMPANIES, INDICATORS, [2024])
+    assert 'search both "risk_factors" and "mdna"' in prompt
+    assert "mdna if you searched risk_factors" in SECOND_SEARCH
+    assert "market_risk if you searched" not in SECOND_SEARCH

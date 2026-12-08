@@ -54,8 +54,15 @@ SECOND_SEARCH = (
     "You have searched the 10-K text only once. Before answering, call search_filings "
     "again from a different angle: other 10-K wording (for a change in profit, expenses "
     "and provisions if you searched revenue), or another section (for interest rate risk, "
-    "market_risk if you searched risk_factors). Then write your final answer, following "
+    "mdna if you searched risk_factors). Then write your final answer, following "
     "all the citation rules."
+)
+# Réponse à une recherche sans résultat (B10.1 : la section market_risk n'a de texte que
+# pour 8 entreprises sur 30 ; la plupart des banques la renvoient au MD&A).
+NO_RESULTS = (
+    "No passage found with these filters. Retry with other words, another section or no "
+    "section. The market_risk section has text for only a few companies: for interest "
+    'rate risk, use section "mdna".'
 )
 # Nombre de passages par recherche, fixé par le code : laissé au choix du LLM,
 # Llama 3.3 en demandait systématiquement un seul.
@@ -79,8 +86,10 @@ Follow these steps:
    "net income increased compared with prior year, driven by higher revenue" and
    "noninterest expense and provision for credit losses increased decreased".
    Always set fiscal_year. Sections: "mdna" for results and their causes; for interest
-   rate or market risk, search both "risk_factors" and "market_risk"; "risk_factors"
-   for other risks; "business" for what the company does.
+   rate or market risk, search both "risk_factors" and "mdna" (banks describe their
+   interest rate risk management and net interest income sensitivity in the MD&A; the
+   "market_risk" section has text for only a few companies); "risk_factors" for other
+   risks; "business" for what the company does.
 3. Answer, citing every fact.
    - A figure received from get_indicators is followed by its citation in this exact
      form: [XBRL:TICKER:indicator:YEAR], e.g. "net income of $58.5 billion
@@ -256,8 +265,12 @@ class AgentResult:
 
     @property
     def searches(self) -> int:
-        """Nombre de recherches réussies dans les 10-K."""
-        return sum(s["tool"] == "search_filings" and not s["error"] for s in self.steps)
+        """Nombre de recherches réussies dans les 10-K (sans erreur et avec au moins un
+        passage : une recherche vide n'apporte rien)."""
+        return sum(
+            s["tool"] == "search_filings" and not s["error"] and s["n_results"] > 0
+            for s in self.steps
+        )
 
     def cited_sources(self) -> dict[str, dict[str, Any]]:
         """Les passages cités dans la réponse, sous toutes leurs formes :
@@ -404,6 +417,9 @@ class Agent:
             passages = self._search_filings(
                 query=args["query"], filters=filters, num_results=NUM_RESULTS
             )
+            if not passages:
+                # Un message plutôt qu'une liste vide : le LLM sait quoi essayer ensuite.
+                return {"no_results": NO_RESULTS}
             labelled = []
             for p in passages:
                 # Un même passage trouvé deux fois garde son étiquette.

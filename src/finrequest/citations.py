@@ -25,6 +25,11 @@ from typing import Any
 # caractères : les positions dans le texte ne changent pas).
 BRACKETS = str.maketrans({"【": "[", "】": "]", "［": "[", "］": "]"})
 # Deux citations séparées seulement par un signe d'opération : « [XBRL:…] - [XBRL:…] ».
+# Ce qui peut précéder une citation en début de ligne sans être du texte : espaces,
+# puces, gras, ponctuation.
+LEFTOVER_RE = re.compile(r"[\s*\-•.,;:]+")
+# Un montant négatif écrit en valeur absolue : « a loss of $0.19 billion », « -$188 million ».
+LOSS_WORDS_RE = re.compile(r"\b(loss|losses|deficit|negative)\b", re.IGNORECASE)
 OPERATOR_RE = re.compile(r"^\s*[-+−–*/×]\s*$")
 BRACKET_RE = re.compile(r"\[([^\[\]]{1,200})\]")
 LABEL_RANGE_RE = re.compile(r"S(\d+)\s*[-–]\s*S?(\d+)")
@@ -94,6 +99,22 @@ def _numbers(text: str, offset: int = 0) -> list[Number]:
     return out
 
 
+def sentence_start(answer: str, start: int) -> int:
+    """Début de la phrase (ou de la ligne) d'une citation.
+
+    Si la citation ouvre sa ligne, sans montant devant (GPT-OSS, B10.1 :
+    « …total assets of $1.93 trillion. ⏎ [XBRL:…] [XBRL:…] »), elle se rapporte
+    à la phrase précédente : on remonte d'une phrase.
+    """
+    first = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
+    if first > 0 and not LEFTOVER_RE.sub("", BRACKET_RE.sub("", answer[first:start])):
+        k = first - 1
+        while k > 0 and answer[k] in " \n.*":
+            k -= 1
+        first = max(answer.rfind(". ", 0, k), answer.rfind("\n", 0, k)) + 1
+    return first
+
+
 def number_near(answer: str, start: int, end: int, used: set[int] | None = None) -> Number | None:
     """Le montant le plus proche d'une citation, dans la même phrase.
 
@@ -102,8 +123,7 @@ def number_near(answer: str, start: int, end: int, used: set[int] | None = None)
     déjà rattaché à une citation précédente (positions dans ``used``) n'est pas réutilisé.
     """
     used = used or set()
-    sentence_start = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
-    before_from = max(sentence_start, start - WINDOW)
+    before_from = max(sentence_start(answer, start), start - WINDOW)
     stop = len(answer)
     for sep in (". ", "\n", "["):
         pos = answer.find(sep, end)
@@ -121,7 +141,7 @@ def number_near(answer: str, start: int, end: int, used: set[int] | None = None)
 
 def sentence_bounds(answer: str, start: int, end: int) -> tuple[int, int]:
     """Début et fin de la phrase (ou de la ligne) qui contient la citation."""
-    first = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
+    first = sentence_start(answer, start)
     last = len(answer)
     for sep in (". ", "\n"):
         pos = answer.find(sep, end)
@@ -141,7 +161,7 @@ def matching_number(
     """
     first, last = sentence_bounds(answer, start, end)
     for n in _numbers(answer[first:last], first):
-        if n.start not in used and compare(n, actual) == "exact":
+        if n.start not in used and status_of(answer, n, actual) == "exact":
             return n
     return None
 
@@ -157,6 +177,24 @@ def in_calculation(answer: str, spans: list[tuple[int, int]], i: int) -> bool:
     if i > 0 and OPERATOR_RE.match(answer[spans[i - 1][1] : start]):
         return True
     return i + 1 < len(spans) and bool(OPERATOR_RE.match(answer[end : spans[i + 1][0]]))
+
+
+def negative_marked(answer: str, n: Number) -> bool:
+    """Le montant est-il présenté comme négatif (signe, parenthèse ou mot « loss ») ?"""
+    before = answer[max(0, n.start - 40) : n.start]
+    if LOSS_WORDS_RE.search(before):
+        return True
+    return before.rstrip(" *").endswith(("-", "−", "("))
+
+
+def status_of(answer: str, n: Number, actual: float) -> str:
+    """``compare`` en tenant compte du signe : une valeur négative (une perte) est
+    souvent écrite en valeur absolue, précédée de « loss » ou d'un signe moins."""
+    if actual < 0:
+        if not negative_marked(answer, n):
+            return "mismatch"
+        return compare(n, abs(actual))
+    return compare(n, actual)
 
 
 def compare(written: Number, actual: float) -> str:
@@ -264,7 +302,7 @@ def verify(
                                "detail": "valeur absente de la couche gold"})  # fmt: skip
                 continue
             written = number_near(answer, m.start(), m.end(), used)
-            if written is None or compare(written, actual) != "exact":
+            if written is None or status_of(answer, written, actual) != "exact":
                 # Le montant le plus proche ne correspond pas : la valeur citée figure-t-elle
                 # ailleurs dans la phrase (citations regroupées) ?
                 written = matching_number(answer, m.start(), m.end(), actual, used) or written
@@ -272,7 +310,7 @@ def verify(
                 status, detail = "no_number", "aucun montant à côté de la citation"
             else:
                 used.add(written.start)
-                status = compare(written, actual)
+                status = status_of(answer, written, actual)
                 detail = (
                     f"écrit {answer[written.start : written.end].strip()}, valeur {actual:,.0f}"
                 )
