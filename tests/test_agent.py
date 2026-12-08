@@ -258,3 +258,51 @@ def test_prompt_asks_for_figures_first_and_two_searches():
     prompt = system_prompt(COMPANIES, INDICATORS, [2024])
     assert "call get_indicators FIRST" in prompt
     assert "search_filings at least twice" in prompt
+
+
+def test_get_indicators_returns_all_indicators_and_feeds_verification():
+    seen = {}
+
+    def indicators(**kw):
+        seen.update(kw)
+        return select_indicators(GOLD, **kw)
+
+    llm = FakeLLM(
+        [
+            _message(
+                calls=[
+                    _call("1", "get_indicators", {"tickers": ["JPM"], "fiscal_years": [2024]}),
+                    _call("2", "search_filings", {"query": "a", "fiscal_year": 2024}),
+                ]
+            ),
+            _message(
+                "Net income was $58.5 billion [XBRL:JPM:net_income:2024], "
+                "driven by fees [S1, S2]. Revenue was $90 billion [XBRL:JPM:revenue:2024]."
+            ),
+        ]
+    )
+    result = _agent(llm, indicators, lambda **kw: [_passage("c1"), _passage("c2")]).ask("q")
+    assert seen["indicators"] == INDICATORS
+    assert result.indicators[("JPM", "net_income", 2024)] == 58.471e9
+    assert list(result.cited_sources()) == ["S1", "S2"]  # la forme [S1, S2] est lue
+    v = result.verification()
+    assert [c["status"] for c in v.xbrl] == ["exact", "not_received"]
+    assert not v.reliable
+
+
+def test_rejected_call_keeps_readable_arguments():
+    llm = _one_call_then("get_indicators", {"tickers": ["RFB"]})
+    assert _agent(llm).ask("q").steps[0]["arguments"] == {"tickers": ["RFB"]}
+
+
+def test_message_text_handles_block_lists():
+    from finrequest.agent import message_text
+
+    blocks = [
+        {"type": "reasoning", "summary": [{"type": "summary_text", "text": "thinking"}]},
+        {"type": "text", "text": "Final answer [S1]."},
+    ]
+    assert message_text(blocks) == "Final answer [S1]."
+    assert message_text(None) == "" and message_text("plain") == "plain"
+    llm = FakeLLM([_message(blocks)])
+    assert _agent(llm).ask("q").answer == "Final answer [S1]."

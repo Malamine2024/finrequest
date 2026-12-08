@@ -24,6 +24,8 @@ from typing import Any
 
 import pandas as pd
 
+from finrequest.citations import Verification, passage_labels, verify
+
 SECTIONS = ["mdna", "risk_factors", "business", "market_risk", "financial_statements", "other"]
 SEARCH_COLUMNS = [
     "chunk_id",
@@ -45,23 +47,30 @@ You answer from two sources only, through your tools:
 
 Follow these steps:
 1. Figures first. If the question involves a financial figure or its change (net income,
-   revenue, assets, deposits, provisions, premiums...), call get_indicators FIRST, for
-   every relevant indicator and for both the year asked and the prior year.
+   revenue, assets, deposits, provisions, premiums...), call get_indicators FIRST for
+   the companies concerned, for both the year asked and the prior year. It returns every
+   available indicator for those companies and years.
 2. Then explanations, when the question asks why or how, or about risks, the business
    or context (skip this step for a question that only asks for figures). Call
    search_filings at least twice, with different angles (for a change in profit: one
-   search on revenue, one on expenses and provisions). Write
-   each query in the vocabulary of a 10-K, not as a question. Example: for "why did
-   profit rise?", search "net income increased compared with prior year, driven by
-   higher revenue" and "noninterest expense and provision for credit losses increased
-   decreased". Always set fiscal_year. Use section "mdna" for results and their causes,
-   "risk_factors" for risks, "business" for what the company does.
-3. Answer.
+   search on revenue, one on expenses and provisions). Write each query in the
+   vocabulary of a 10-K, not as a question. Example: for "why did profit rise?", search
+   "net income increased compared with prior year, driven by higher revenue" and
+   "noninterest expense and provision for credit losses increased decreased".
+   Always set fiscal_year. Sections: "mdna" for results and their causes; for interest
+   rate or market risk, search both "risk_factors" and "market_risk"; "risk_factors"
+   for other risks; "business" for what the company does.
+3. Answer, citing every fact.
+   - A figure received from get_indicators is followed by its citation in this exact
+     form: [XBRL:TICKER:indicator:YEAR], e.g. "net income of $58.5 billion
+     [XBRL:JPM:net_income:2024]". Round correctly (49,552 million is $49.6 billion).
    - Headline figures (net income, revenue, total assets, net interest income,
-     provision for credit losses, premiums earned...) come ONLY from get_indicators,
-     cited [XBRL]. Never take them from a passage: passages often report a business
-     segment, not the whole company. Use passages for causes and context, and for
-     figures that get_indicators does not have, cited with their label, e.g. [S3].
+     provision for credit losses, premiums earned...) come ONLY from get_indicators.
+     Never take them from a passage: passages often report a business segment, not the
+     whole company.
+   - Every sentence that uses a passage ends with the passage label(s), e.g. [S3] or
+     [S1][S4]: causes, context, and figures that get_indicators does not have. Never put
+     an XBRL citation on a figure read in a passage.
    - If the tools do not contain the answer, say so plainly. Do not use outside
      knowledge for facts about the companies.
    - Answer in the language of the question. Report amounts in readable units
@@ -82,7 +91,8 @@ def tool_specs(tickers: list[str], indicator_ids: list[str]) -> list[dict[str, A
                 "name": "get_indicators",
                 "description": (
                     "Annual financial indicators from the companies' XBRL filings. "
-                    "Returns one row per company, fiscal year and indicator."
+                    "Returns every available indicator for the companies and fiscal years asked, "
+                    "one row per company, fiscal year and indicator."
                 ),
                 "parameters": {
                     "type": "object",
@@ -92,12 +102,8 @@ def tool_specs(tickers: list[str], indicator_ids: list[str]) -> list[dict[str, A
                             "items": {"type": "string", "enum": tickers},
                         },
                         "fiscal_years": {"type": "array", "items": {"type": "integer"}},
-                        "indicators": {
-                            "type": "array",
-                            "items": {"type": "string", "enum": indicator_ids},
-                        },
                     },
-                    "required": ["tickers", "indicators"],
+                    "required": ["tickers"],
                 },
             },
         },
@@ -192,16 +198,43 @@ def parse_search_result(result: dict[str, Any]) -> list[dict[str, Any]]:
 # --- La boucle de l'agent ---------------------------------------------------------
 
 
+def message_text(content: Any) -> str:
+    """Texte d'un message du LLM.
+
+    Le plus souvent une chaîne ; certains modèles (GPT-OSS sur Databricks, par exemple)
+    renvoient une liste de blocs, dont des blocs de raisonnement à ne pas afficher.
+    """
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content:
+        kind = block.get("type") if isinstance(block, dict) else getattr(block, "type", None)
+        text = block.get("text") if isinstance(block, dict) else getattr(block, "text", None)
+        if kind in (None, "text", "output_text") and isinstance(text, str):
+            parts.append(text)
+    return "\n".join(parts)
+
+
 @dataclass
 class AgentResult:
     question: str
     answer: str
     steps: list[dict[str, Any]] = field(default_factory=list)
     sources: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Valeurs reçues de get_indicators : (ticker, indicateur, année) -> valeur.
+    indicators: dict[tuple[str, str, int], float | None] = field(default_factory=dict)
 
     def cited_sources(self) -> dict[str, dict[str, Any]]:
-        """Les passages effectivement cités dans la réponse ([S1], [S2]...)."""
-        return {label: s for label, s in self.sources.items() if f"[{label}]" in self.answer}
+        """Les passages cités dans la réponse, sous toutes leurs formes :
+        [S2], [S1, S4], [S1-S6], [S1][S4]."""
+        return {lb: self.sources[lb] for lb in passage_labels(self.answer) if lb in self.sources}
+
+    def verification(self) -> Verification:
+        """Contrôle des citations : XBRL réellement reçues et chiffres conformes,
+        passages réellement reçus."""
+        return verify(self.answer, self.indicators, self.sources)
 
 
 class Agent:
@@ -283,11 +316,17 @@ class Agent:
             raise ValueError(f"unknown tool: {name}")
         self._check(name, args)
         if name == "get_indicators":
-            return self._get_indicators(
+            # Tous les indicateurs des entreprises et années demandées : quelques dizaines
+            # de lignes, et le LLM ne cite plus en [XBRL] un chiffre qu'il n'a pas reçu.
+            rows = self._get_indicators(
                 tickers=args["tickers"],
-                indicators=args.get("indicators") or self.indicator_ids,
+                indicators=self.indicator_ids,
                 fiscal_years=args.get("fiscal_years"),
             )
+            for r in rows:
+                key = (r["ticker"], r["indicator"], int(r["fiscal_year"]))
+                result.indicators[key] = r["value"]
+            return rows
         if name == "search_filings":
             filters = build_filters(
                 args.get("ticker"), args.get("fiscal_year"), args.get("section")
@@ -328,12 +367,12 @@ class Agent:
             msg = self._complete(messages, use_tools=True)
             calls = msg.tool_calls or []
             if not calls:
-                result.answer = msg.content or ""
+                result.answer = message_text(msg.content)
                 return result
             messages.append(
                 {
                     "role": "assistant",
-                    "content": msg.content or "",
+                    "content": message_text(msg.content),
                     "tool_calls": [
                         {
                             "id": c.id,
@@ -348,11 +387,11 @@ class Agent:
                 }
             )
             for call in calls:
+                args: dict[str, Any] = {"raw_arguments": call.function.arguments}
                 try:
                     args = json.loads(call.function.arguments or "{}")
                     output = self._run_tool(call.function.name, args, result)
                 except Exception as exc:  # l'erreur est renvoyée au LLM, qui peut corriger
-                    args = {"raw_arguments": call.function.arguments}
                     output = {"error": f"{type(exc).__name__}: {exc}"}
                 result.steps.append(
                     {
@@ -376,5 +415,5 @@ class Agent:
                 "content": "Answer now with the information gathered so far.",
             }
         )
-        result.answer = self._complete(messages, use_tools=False).content or ""
+        result.answer = message_text(self._complete(messages, use_tools=False).content)
         return result

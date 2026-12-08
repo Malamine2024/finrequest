@@ -1,0 +1,197 @@
+"""Lecture et vérification des citations d'une réponse de l'agent.
+
+Deux sortes de citations :
+
+- ``[S3]`` : un passage de 10-K reçu de ``search_filings``. Le LLM écrit aussi
+  ``[S1, S4]``, ``[S1-S6]`` ou ``[S1][S4]`` : toutes ces formes sont lues ;
+- ``[XBRL:JPM:net_income:2024]`` : une valeur reçue de ``get_indicators``. Le chiffre
+  écrit à côté de la citation est comparé à la valeur reçue.
+
+Le LLM ne vérifie pas ses citations (Llama 3.3 a écrit « [XBRL] » sur des chiffres
+lus dans un passage) : c'est donc le code qui le fait, après coup.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+BRACKET_RE = re.compile(r"\[([^\[\]]{1,200})\]")
+LABEL_RANGE_RE = re.compile(r"S(\d+)\s*[-–]\s*S?(\d+)")
+LABEL_RE = re.compile(r"S(\d+)")
+XBRL_RE = re.compile(r"XBRL\s*:\s*([A-Z.]{1,6})\s*:\s*([a-z_]+)\s*:\s*(\d{4})")
+XBRL_PLAIN_RE = re.compile(r"^\s*XBRL\s*$")
+# Un montant : « $58.5 billion », « 4,964 million », « $3.45 », « 1,929.8 bn ».
+NUMBER_RE = re.compile(
+    r"(?<![\w.])\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*"
+    r"(trillion|billion|million|thousand|tn|bn|mn|[TBMK](?![a-zA-Z]))?",
+    re.IGNORECASE,
+)
+SCALES = {
+    "trillion": 1e12, "tn": 1e12, "t": 1e12,
+    "billion": 1e9, "bn": 1e9, "b": 1e9,
+    "million": 1e6, "mn": 1e6, "m": 1e6,
+    "thousand": 1e3, "k": 1e3,
+}  # fmt: skip
+WINDOW = 80  # caractères examinés autour d'une citation XBRL pour y trouver le chiffre
+APPROX = 0.01  # écart relatif toléré pour un chiffre « approché » (arrondi maladroit)
+
+
+def passage_labels(answer: str) -> list[str]:
+    """Étiquettes de passages citées, dans l'ordre, sans doublon."""
+    labels: list[str] = []
+    for inside in BRACKET_RE.findall(answer):
+        if "XBRL" in inside:
+            continue
+        found: list[int] = []
+        for start, end in LABEL_RANGE_RE.findall(inside):
+            found.extend(range(int(start), int(end) + 1))
+        found.extend(int(n) for n in LABEL_RE.findall(LABEL_RANGE_RE.sub("", inside)))
+        for n in found:
+            if f"S{n}" not in labels:
+                labels.append(f"S{n}")
+    return labels
+
+
+@dataclass
+class Number:
+    value: float  # en unités (dollars, actions…)
+    decimals: int
+    scale: float
+    start: int
+    end: int
+
+
+def _numbers(text: str, offset: int = 0) -> list[Number]:
+    out = []
+    for m in NUMBER_RE.finditer(text):
+        whole, frac, unit = m.group(1), m.group(2) or "", m.group(3)
+        if not unit and not m.group(0).lstrip().startswith("$") and not frac:
+            continue  # un entier nu (« 2024 », « 3 points ») n'est pas un montant
+        scale = SCALES[unit.lower()] if unit else 1.0
+        value = float(whole.replace(",", "") + ("." + frac if frac else "")) * scale
+        out.append(Number(value, len(frac), scale, offset + m.start(), offset + m.end()))
+    return out
+
+
+def number_near(answer: str, start: int, end: int, used: set[int] | None = None) -> Number | None:
+    """Le montant le plus proche d'une citation, dans la même phrase.
+
+    Le montant peut précéder la citation (« $58.5 billion [XBRL:…] ») ou la suivre
+    (« net income [XBRL:…] was $58.5 billion »). Un montant déjà rattaché à une
+    citation précédente (positions dans ``used``) n'est pas réutilisé.
+    """
+    used = used or set()
+    sentence_start = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
+    before_from = max(sentence_start, start - WINDOW)
+    stop = len(answer)
+    for sep in (". ", "\n", "["):
+        pos = answer.find(sep, end)
+        if pos != -1:
+            stop = min(stop, pos)
+    candidates = [(start - n.end, n) for n in _numbers(answer[before_from:start], before_from)] + [
+        (n.start - end, n) for n in _numbers(answer[end : min(stop, end + WINDOW)], end)
+    ]
+    candidates = [(d, n) for d, n in candidates if n.start not in used]
+    return min(candidates, key=lambda c: c[0])[1] if candidates else None
+
+
+def compare(written: Number, actual: float) -> str:
+    """« exact » si le chiffre écrit est l'arrondi correct de la valeur, « approx » s'il
+    s'en écarte de moins de 1 %, « mismatch » sinon."""
+    if actual == 0:
+        return "exact" if written.value == 0 else "mismatch"
+    shown = round(actual / written.scale, written.decimals) * written.scale
+    if math.isclose(shown, written.value, rel_tol=1e-9, abs_tol=1e-9):
+        return "exact"
+    if abs(written.value - actual) / abs(actual) <= APPROX:
+        return "approx"
+    return "mismatch"
+
+
+@dataclass
+class Verification:
+    xbrl: list[dict[str, Any]] = field(default_factory=list)
+    cited: list[str] = field(default_factory=list)
+    unknown_labels: list[str] = field(default_factory=list)
+    plain_xbrl: int = 0
+    passages_received: int = 0
+
+    @property
+    def xbrl_ok(self) -> int:
+        return sum(c["status"] == "exact" for c in self.xbrl)
+
+    @property
+    def xbrl_problems(self) -> list[dict[str, Any]]:
+        return [c for c in self.xbrl if c["status"] != "exact"]
+
+    @property
+    def reliable(self) -> bool:
+        """Aucune citation inventée ni chiffre faux (un arrondi maladroit est toléré)."""
+        return (
+            not self.unknown_labels
+            and self.plain_xbrl == 0
+            and all(c["status"] in ("exact", "approx") for c in self.xbrl)
+        )
+
+    def summary(self) -> str:
+        lines = [
+            f"Citations XBRL : {self.xbrl_ok} exactes sur {len(self.xbrl)}",
+            f"Passages cités : {len(self.cited)} sur {self.passages_received} reçus",
+        ]
+        for c in self.xbrl_problems:
+            lines.append(f"  ⚠ {c['citation']} : {c['status']} ({c['detail']})")
+        if self.plain_xbrl:
+            lines.append(f"  ⚠ {self.plain_xbrl} citation(s) « [XBRL] » sans indicateur ni année")
+        if self.unknown_labels:
+            lines.append(f"  ⚠ passages cités mais jamais reçus : {', '.join(self.unknown_labels)}")
+        if self.passages_received and not self.cited and not self.xbrl:
+            lines.append("  ⚠ aucune source citée")
+        lines.append("Réponse fiable : " + ("oui" if self.reliable else "NON"))
+        return "\n".join(lines)
+
+
+def verify(
+    answer: str,
+    indicators: dict[tuple[str, str, int], float | None],
+    sources: dict[str, Any],
+) -> Verification:
+    """Vérifie les citations d'une réponse.
+
+    ``indicators`` : valeurs reçues de get_indicators, clé (ticker, indicateur, année) ;
+    ``sources`` : passages reçus de search_filings, clé = étiquette (« S1 »…).
+    """
+    v = Verification(passages_received=len(sources))
+    v.cited = passage_labels(answer)
+    v.unknown_labels = [lb for lb in v.cited if lb not in sources]
+    used: set[int] = set()  # montants déjà rattachés à une citation
+    for m in BRACKET_RE.finditer(answer):
+        inside = m.group(1)
+        if XBRL_PLAIN_RE.match(inside):
+            v.plain_xbrl += 1
+            continue
+        for x in XBRL_RE.finditer(inside):
+            ticker, indicator, year = x.group(1), x.group(2), int(x.group(3))
+            citation = f"XBRL:{ticker}:{indicator}:{year}"
+            key = (ticker, indicator, year)
+            if key not in indicators:
+                v.xbrl.append({"citation": citation, "status": "not_received",
+                               "detail": "valeur jamais reçue de get_indicators"})  # fmt: skip
+                continue
+            actual = indicators[key]
+            written = number_near(answer, m.start(), m.end(), used)
+            if written is not None:
+                used.add(written.start)
+            if actual is None:
+                status, detail = "no_value", "valeur absente de la couche gold"
+            elif written is None:
+                status, detail = "no_number", "aucun montant à côté de la citation"
+            else:
+                status = compare(written, actual)
+                detail = (
+                    f"écrit {answer[written.start : written.end].strip()}, valeur {actual:,.0f}"
+                )
+            v.xbrl.append({"citation": citation, "status": status, "detail": detail})
+    return v

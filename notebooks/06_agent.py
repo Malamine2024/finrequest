@@ -16,13 +16,22 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install -q --no-cache-dir openai databricks-vectorsearch "finrequest @ https://github.com/Malamine2024/finrequest/archive/refs/heads/main.zip"
+# MAGIC %md
+# MAGIC `--force-reinstall` : sans lui, pip garde la version de `finrequest` déjà installée
+# MAGIC dans la session, et une mise à jour poussée sur GitHub n'est pas prise en compte.
+
+# COMMAND ----------
+
+# MAGIC %pip install -q --no-cache-dir openai databricks-vectorsearch
+# MAGIC %pip install -q --no-cache-dir --force-reinstall --no-deps "finrequest @ https://github.com/Malamine2024/finrequest/archive/refs/heads/main.zip"
 
 # COMMAND ----------
 
 dbutils.library.restartPython()
 
 # COMMAND ----------
+
+import time
 
 import mlflow
 import pandas as pd
@@ -32,10 +41,12 @@ from databricks.vector_search.client import VectorSearchClient
 from finrequest.agent import SEARCH_COLUMNS, Agent, parse_search_result, select_indicators
 from finrequest.config import companies
 
+MODELS = ["databricks-meta-llama-3-3-70b-instruct", "databricks-gpt-oss-120b"]
 dbutils.widgets.text("catalog", "workspace", "Catalogue")
+dbutils.widgets.dropdown("model", MODELS[0], MODELS, "Modèle")
 catalog = dbutils.widgets.get("catalog")
-
-MODEL = "databricks-meta-llama-3-3-70b-instruct"
+MODEL = dbutils.widgets.get("model")
+print("Modèle :", MODEL)
 ENDPOINT = "finrequest-vs"
 INDEX = f"{catalog}.finrequest_gold.filing_chunks_index"
 
@@ -94,33 +105,38 @@ def search_filings(query, filters, num_results):
     return parse_search_result(result)
 
 
-agent = Agent(
-    client=client,
-    model=MODEL,
-    get_indicators=get_indicators,
-    search_filings=search_filings,
-    companies=companies(),
-    indicator_ids=indicator_ids,
-    text_years=text_years,
-)
+def make_agent(model):
+    return Agent(
+        client=client,
+        model=model,
+        get_indicators=get_indicators,
+        search_filings=search_filings,
+        companies=companies(),
+        indicator_ids=indicator_ids,
+        text_years=text_years,
+    )
+
+
+agent = make_agent(MODEL)
 
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC ### Poser une question
-# MAGIC `montrer` affiche : la réponse, les outils appelés (avec les requêtes reformulées)
-# MAGIC et les passages cités, avec leur lien vers le rapport sur le site de la SEC.
+# MAGIC `montrer` affiche : la réponse, les outils appelés (avec les requêtes reformulées),
+# MAGIC la **vérification des citations** (`finrequest.citations`) et les passages cités,
+# MAGIC avec leur lien vers le rapport sur le site de la SEC.
 
 # COMMAND ----------
 
 
 @mlflow.trace(span_type="AGENT")
-def demander(question):
+def demander(question, agent=agent):
     return agent.ask(question)
 
 
-def montrer(question):
-    r = demander(question)
+def montrer(question, agent=agent):
+    r = demander(question, agent)
     print("=" * 100)
     print("QUESTION :", question)
     print("-" * 100)
@@ -130,6 +146,8 @@ def montrer(question):
     for s in r.steps:
         erreur = f"  ERREUR : {s['error']}" if s["error"] else ""
         print(f"  - {s['tool']} {s['arguments']} → {s['n_results']} résultat(s){erreur}")
+    print("-" * 100)
+    print(r.verification().summary())
     cites = r.cited_sources()
     if cites:
         display(
@@ -154,23 +172,33 @@ def montrer(question):
 
 # COMMAND ----------
 
-r1 = montrer("Why did JPMorgan Chase's net income change in 2024 compared with 2023?")
+QUESTIONS = [
+    "Why did JPMorgan Chase's net income change in 2024 compared with 2023?",
+    "What are the main interest rate risks disclosed by Bank of America for 2024?",
+    "Compare the net income and total assets of Wells Fargo and Citigroup in 2024.",
+    "How did catastrophe losses affect Allstate's results in 2024?",
+    "What was the net income of Royal Bank of Canada in 2024?",
+]
 
 # COMMAND ----------
 
-r2 = montrer("What are the main interest rate risks disclosed by Bank of America for 2024?")
+r1 = montrer(QUESTIONS[0])
 
 # COMMAND ----------
 
-r3 = montrer("Compare the net income and total assets of Wells Fargo and Citigroup in 2024.")
+r2 = montrer(QUESTIONS[1])
 
 # COMMAND ----------
 
-r4 = montrer("How did catastrophe losses affect Allstate's results in 2024?")
+r3 = montrer(QUESTIONS[2])
 
 # COMMAND ----------
 
-r5 = montrer("What was the net income of Royal Bank of Canada in 2024?")
+r4 = montrer(QUESTIONS[3])
+
+# COMMAND ----------
+
+r5 = montrer(QUESTIONS[4])
 
 # COMMAND ----------
 
@@ -187,3 +215,53 @@ display(
         & gold["indicator_id"].isin(["net_income", "total_assets"])
     ].sort_values(["ticker", "indicator_id", "fiscal_year"])
 )
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### Comparaison des deux modèles
+# MAGIC Les 5 questions sont posées à chaque modèle de `MODELS`. Pour chaque réponse : l'ordre
+# MAGIC des outils, le nombre de recherches, la vérification des citations et la durée.
+# MAGIC Les réponses complètes restent dans `comparaison` (et dans les traces MLflow).
+# MAGIC Compter 5 à 10 minutes.
+
+# COMMAND ----------
+
+lignes, comparaison = [], {}
+for model in MODELS:
+    a = make_agent(model)
+    for i, question in enumerate(QUESTIONS, 1):
+        debut = time.time()
+        try:
+            r = demander(question, a)
+        except Exception as exc:  # un modèle indisponible ne bloque pas la comparaison
+            lignes.append({"modele": model, "question": i, "erreur": str(exc)[:200]})
+            continue
+        v = r.verification()
+        outils = [s["tool"] for s in r.steps]
+        comparaison[(model, i)] = r
+        lignes.append(
+            {
+                "modele": model.removeprefix("databricks-"),
+                "question": i,
+                "indicateurs_en_premier": bool(outils) and outils[0] == "get_indicators",
+                "recherches": outils.count("search_filings"),
+                "erreurs_outils": sum(bool(s["error"]) for s in r.steps),
+                "xbrl_exactes": v.xbrl_ok,
+                "xbrl_problemes": len(v.xbrl_problems) + v.plain_xbrl,
+                "passages_cites": len(v.cited),
+                "passages_recus": v.passages_received,
+                "fiable": v.reliable,
+                "secondes": round(time.time() - debut),
+            }
+        )
+display(pd.DataFrame(lignes))
+
+# COMMAND ----------
+
+# Pour lire une réponse de la comparaison, par exemple question 1 de GPT-OSS :
+r = comparaison.get(("databricks-gpt-oss-120b", 1))
+if r:
+    print(r.answer)
+    print("-" * 100)
+    print(r.verification().summary())

@@ -1,0 +1,89 @@
+"""Tests de la lecture et de la vérification des citations (exemples tirés des essais)."""
+
+from finrequest.citations import number_near, passage_labels, verify
+
+GOLD = {
+    ("JPM", "net_income", 2023): 49_552e6,
+    ("JPM", "net_income", 2024): 58_471e6,
+    ("WFC", "total_assets", 2024): 1_929_845e6,
+    ("JPM", "deposits", 2024): None,
+}
+SOURCES = {f"S{i}": {} for i in range(1, 7)}
+
+
+def test_passage_labels_all_forms():
+    answer = "Rates [S1]. Credit [S1, S4]. Market [S2][S5]. All [S1-S3]. Wide [S6–S6]."
+    assert passage_labels(answer) == ["S1", "S4", "S2", "S5", "S3", "S6"]
+
+
+def test_passage_labels_ignore_xbrl_and_years():
+    assert passage_labels("NI $58.5 billion [XBRL:JPM:net_income:2024] in [2024].") == []
+
+
+def test_exact_citation_before_and_after_the_number():
+    answer = (
+        "Net income was $58.5 billion [XBRL:JPM:net_income:2024], "
+        "against [XBRL:JPM:net_income:2023] $49.6 billion."
+    )
+    v = verify(answer, GOLD, SOURCES)
+    assert [c["status"] for c in v.xbrl] == ["exact", "exact"]
+    assert v.reliable
+
+
+def test_truncated_rounding_is_approx_but_tolerated():
+    v = verify("It was $49.5 billion [XBRL:JPM:net_income:2023].", GOLD, SOURCES)
+    assert v.xbrl[0]["status"] == "approx" and v.reliable
+
+
+def test_wrong_figure_and_segment_figure_are_mismatch():
+    # Le piège du segment Corporate : 10,6 G$ cité comme résultat de la banque.
+    v = verify("Net income was $10.6 billion [XBRL:JPM:net_income:2024].", GOLD, SOURCES)
+    assert v.xbrl[0]["status"] == "mismatch" and not v.reliable
+
+
+def test_units_and_thousands_separators():
+    for text in ["$1,929.8 billion", "$1.93 trillion", "1,929,845 million"]:
+        v = verify(f"Assets were {text} [XBRL:WFC:total_assets:2024].", GOLD, SOURCES)
+        assert v.xbrl[0]["status"] == "exact", text
+
+
+def test_citation_never_received_is_flagged():
+    # Le cas observé : un chiffre lu dans un passage, cité comme s'il venait de XBRL.
+    answer = "Noninterest revenue was $85.0 billion [XBRL:JPM:noninterest_revenue:2024]."
+    v = verify(answer, GOLD, SOURCES)
+    assert v.xbrl[0]["status"] == "not_received" and not v.reliable
+
+
+def test_plain_xbrl_citation_is_flagged():
+    v = verify("Net income was $58.5 billion [XBRL].", GOLD, SOURCES)
+    assert v.plain_xbrl == 1 and not v.reliable
+
+
+def test_missing_value_and_missing_number():
+    v = verify("Deposits [XBRL:JPM:deposits:2024] are not reported.", GOLD, SOURCES)
+    assert v.xbrl[0]["status"] == "no_value"
+    v = verify("Net income rose [XBRL:JPM:net_income:2024].", GOLD, SOURCES)
+    assert v.xbrl[0]["status"] == "no_number"
+
+
+def test_unknown_passage_label_is_flagged():
+    v = verify("Risk [S9].", GOLD, SOURCES)
+    assert v.unknown_labels == ["S9"] and not v.reliable
+
+
+def test_summary_reports_no_source():
+    v = verify("Catastrophe losses decreased in 2024.", {}, SOURCES)
+    assert "aucune source citée" in v.summary()
+    assert "Passages cités : 0 sur 6 reçus" in v.summary()
+
+
+def test_number_near_stays_in_the_sentence():
+    answer = "Revenue was $177.6 billion. Net income [XBRL:JPM:net_income:2024] rose."
+    start = answer.index("[XBRL")
+    assert number_near(answer, start, answer.index("]", start) + 1) is None
+
+
+def test_plain_integers_are_not_amounts():
+    answer = "In 2024, up 18% [XBRL:JPM:net_income:2024]."
+    start = answer.index("[XBRL")
+    assert number_near(answer, start, answer.index("]", start) + 1) is None

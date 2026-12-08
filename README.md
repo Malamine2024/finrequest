@@ -129,6 +129,8 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 
 **Agent (notebook 06).** Llama 3.3 70B avec deux outils : `get_indicators` (couche gold) et `search_filings` (index, mode HYBRID). Premiers essais : laissé libre du nombre de passages, le LLM n'en demandait qu'un ; il prenait des chiffres dans le texte au lieu de la couche gold ; il a inventé un ticker (« RFB ») malgré la liste des valeurs permises, que l'API n'impose pas. Corrections : 6 passages fixés par le code ; consignes en étapes (chiffres d'abord, puis au moins deux recherches) ; tickers, indicateurs et sections vérifiés par le code, une valeur inconnue étant renvoyée au LLM avec la liste des valeurs permises.
 
+**Vérification des citations (`citations.py`).** Les consignes ne suffisent pas : Llama 3.3 a écrit « [XBRL] » sur des chiffres lus dans un passage, dont deux indicateurs absents de la couche gold. Les chiffres se citent donc `[XBRL:JPM:net_income:2024]`, et le code vérifie après coup que la valeur a bien été reçue de `get_indicators` et que le montant écrit à côté en est l'arrondi correct ; les étiquettes de passages (`[S1, S4]`, `[S1-S6]`…) doivent correspondre à des passages reçus. Le rapport « Réponse fiable : oui / NON » s'affiche sous chaque réponse. Limite : le montant est cherché dans la même phrase, au plus près de la citation ; une citation éloignée de son montant est signalée à tort. `get_indicators` renvoie désormais tous les indicateurs des entreprises et années demandées.
+
 ## Prochaines étapes (phase A, suite)
 
 - [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`src/finrequest/data/indicators.yml`)
