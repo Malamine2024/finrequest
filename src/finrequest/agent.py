@@ -34,31 +34,38 @@ SEARCH_COLUMNS = [
     "source_url",
     "text",
 ]
-MAX_RESULTS = 8
-DEFAULT_RESULTS = 6
+# Nombre de passages par recherche, fixé par le code : laissé au choix du LLM,
+# Llama 3.3 en demandait systématiquement un seul.
+NUM_RESULTS = 6
 
 SYSTEM_PROMPT = """You are FinRequest, an analyst assistant for US banks and insurers.
 You answer from two sources only, through your tools:
 1. get_indicators: annual figures from the companies' XBRL filings (reliable numbers).
 2. search_filings: passages of the companies' 10-K annual reports (explanations).
 
-Rules:
-- Every number in your answer must come from get_indicators when the indicator exists
-  there. Never take a headline figure (net income, assets, revenue...) from a passage:
-  passages often report a business segment, not the whole company.
-- Use search_filings for the reasons, context, risks and business description.
-  Write the query in the vocabulary of a 10-K, not as a question. Example: for
-  "why did profit rise?", search "net income increased compared with prior year,
-  driven by higher revenue, lower expense, provision for credit losses".
-  Run several focused searches when the question has several parts.
-- Always set fiscal_year in search_filings (otherwise the same text comes back for
-  several years). Use section "mdna" for results and their causes, "risk_factors"
-  for risks, "business" for what the company does.
-- Cite every passage you use with its label, e.g. [S3], and every figure with [XBRL].
-- If the tools do not contain the answer, say so plainly. Do not use outside knowledge
-  for facts about the companies.
-- Answer in the language of the question. Report amounts in readable units
-  (e.g. $58.5 billion), with the fiscal year.
+Follow these steps:
+1. Figures first. If the question involves a financial figure or its change (net income,
+   revenue, assets, deposits, provisions, premiums...), call get_indicators FIRST, for
+   every relevant indicator and for both the year asked and the prior year.
+2. Then explanations, when the question asks why or how, or about risks, the business
+   or context (skip this step for a question that only asks for figures). Call
+   search_filings at least twice, with different angles (for a change in profit: one
+   search on revenue, one on expenses and provisions). Write
+   each query in the vocabulary of a 10-K, not as a question. Example: for "why did
+   profit rise?", search "net income increased compared with prior year, driven by
+   higher revenue" and "noninterest expense and provision for credit losses increased
+   decreased". Always set fiscal_year. Use section "mdna" for results and their causes,
+   "risk_factors" for risks, "business" for what the company does.
+3. Answer.
+   - Headline figures (net income, revenue, total assets, net interest income,
+     provision for credit losses, premiums earned...) come ONLY from get_indicators,
+     cited [XBRL]. Never take them from a passage: passages often report a business
+     segment, not the whole company. Use passages for causes and context, and for
+     figures that get_indicators does not have, cited with their label, e.g. [S3].
+   - If the tools do not contain the answer, say so plainly. Do not use outside
+     knowledge for facts about the companies.
+   - Answer in the language of the question. Report amounts in readable units
+     (e.g. $58.5 billion), with the fiscal year.
 
 Companies covered (ticker: name):
 {companies}
@@ -112,7 +119,6 @@ def tool_specs(tickers: list[str], indicator_ids: list[str]) -> list[dict[str, A
                         "ticker": {"type": "string", "enum": tickers},
                         "fiscal_year": {"type": "integer"},
                         "section": {"type": "string", "enum": SECTIONS},
-                        "num_results": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS},
                     },
                     "required": ["query", "fiscal_year"],
                 },
@@ -223,7 +229,9 @@ class Agent:
         self.model = model
         self._get_indicators = get_indicators
         self._search_filings = search_filings
-        self.tools = tool_specs([c["ticker"] for c in companies], indicator_ids)
+        self.tickers = [c["ticker"] for c in companies]
+        self.indicator_ids = list(indicator_ids)
+        self.tools = tool_specs(self.tickers, self.indicator_ids)
         self.system = system_prompt(companies, indicator_ids, text_years)
         self.max_steps = max_steps
         self.temperature = temperature
@@ -239,19 +247,54 @@ class Agent:
             kwargs["tools"] = self.tools
         return self.client.chat.completions.create(**kwargs).choices[0].message
 
+    def _check(self, name: str, args: dict[str, Any]) -> None:
+        """Refuse les valeurs hors liste.
+
+        La liste « enum » de la description des outils n'est pas imposée au LLM :
+        Llama a inventé le ticker « RFB ». L'erreur, renvoyée au LLM, lui donne les
+        valeurs permises pour qu'il corrige ou conclue que l'entreprise n'est pas couverte.
+        """
+        allowed = {
+            "tickers": self.tickers,
+            "ticker": self.tickers,
+            "indicators": self.indicator_ids,
+            "section": SECTIONS,
+        }
+        for key, values in allowed.items():
+            given = args.get(key)
+            if given is None:
+                continue
+            unknown = [
+                v for v in (given if isinstance(given, list) else [given]) if v not in values
+            ]
+            if unknown:
+                raise ValueError(
+                    f"{key} not covered: {', '.join(map(str, unknown))}. "
+                    f"Allowed values: {', '.join(values)}. If the company is not in this "
+                    "list, tell the user it is not covered."
+                )
+        if name == "get_indicators" and not args.get("tickers"):
+            raise ValueError("tickers is required")
+        if name == "search_filings" and not args.get("query"):
+            raise ValueError("query is required")
+
     def _run_tool(self, name: str, args: dict[str, Any], result: AgentResult) -> Any:
+        if name not in ("get_indicators", "search_filings"):
+            raise ValueError(f"unknown tool: {name}")
+        self._check(name, args)
         if name == "get_indicators":
             return self._get_indicators(
-                tickers=args.get("tickers") or [],
-                indicators=args.get("indicators") or [],
+                tickers=args["tickers"],
+                indicators=args.get("indicators") or self.indicator_ids,
                 fiscal_years=args.get("fiscal_years"),
             )
         if name == "search_filings":
             filters = build_filters(
                 args.get("ticker"), args.get("fiscal_year"), args.get("section")
             )
-            n = min(int(args.get("num_results") or DEFAULT_RESULTS), MAX_RESULTS)
-            passages = self._search_filings(query=args["query"], filters=filters, num_results=n)
+            passages = self._search_filings(
+                query=args["query"], filters=filters, num_results=NUM_RESULTS
+            )
             labelled = []
             for p in passages:
                 # Un même passage trouvé deux fois garde son étiquette.
@@ -273,7 +316,7 @@ class Agent:
                     }
                 )
             return labelled
-        raise ValueError(f"outil inconnu : {name}")
+        return []  # inaccessible : le nom est vérifié plus haut
 
     def ask(self, question: str) -> AgentResult:
         result = AgentResult(question=question, answer="")

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from finrequest.agent import (
-    MAX_RESULTS,
+    NUM_RESULTS,
     Agent,
     build_filters,
     parse_search_result,
@@ -118,6 +118,7 @@ def test_tool_specs_and_prompt_list_companies_and_indicators():
     specs = {t["function"]["name"]: t["function"] for t in tool_specs(["JPM"], INDICATORS)}
     assert set(specs) == {"get_indicators", "search_filings"}
     assert specs["search_filings"]["parameters"]["required"] == ["query", "fiscal_year"]
+    assert "num_results" not in specs["search_filings"]["parameters"]["properties"]
     prompt = system_prompt(COMPANIES, INDICATORS, [2024, 2023])
     assert "- JPM: JPMorgan Chase & Co." in prompt and "2023, 2024" in prompt
 
@@ -174,7 +175,7 @@ def test_tool_loop_runs_tools_and_labels_sources():
     assert seen["search"] == {
         "query": "net income increased",
         "filters": {"ticker": "JPM", "fiscal_year": 2024, "section": "mdna"},
-        "num_results": MAX_RESULTS,  # 50 demandés, plafonné
+        "num_results": NUM_RESULTS,  # fixé par le code, quoi que demande le LLM
     }
     assert [s["tool"] for s in result.steps] == ["get_indicators", "search_filings"]
     assert list(result.sources) == ["S1", "S2"]
@@ -223,3 +224,37 @@ def test_max_steps_forces_a_final_answer_without_tools():
     result = _agent(llm, max_steps=2).ask("q")
     assert result.answer == "final"
     assert "tools" not in llm.requests[-1] and len(result.steps) == 2
+
+
+def _one_call_then(name, args, answer="done"):
+    return FakeLLM([_message(calls=[_call("1", name, args)]), _message(answer)])
+
+
+def test_unknown_ticker_is_refused_with_allowed_values():
+    called = []
+    llm = _one_call_then("get_indicators", {"tickers": ["RFB"], "indicators": ["net_income"]})
+    result = _agent(llm, indicators=lambda **kw: called.append(kw) or []).ask("RBC?")
+    assert called == []  # l'outil n'est pas exécuté
+    error = result.steps[0]["error"]
+    assert "tickers not covered: RFB" in error and "JPM, BAC" in error
+    assert "not covered" in llm.requests[1]["messages"][-1]["content"]
+
+
+def test_unknown_section_and_indicator_are_refused():
+    llm = _one_call_then("search_filings", {"query": "a", "fiscal_year": 2024, "section": "mda"})
+    assert "section not covered: mda" in _agent(llm).ask("q").steps[0]["error"]
+    llm = _one_call_then("get_indicators", {"tickers": ["JPM"], "indicators": ["profit"]})
+    assert "indicators not covered: profit" in _agent(llm).ask("q").steps[0]["error"]
+
+
+def test_missing_indicators_means_all_indicators():
+    seen = {}
+    llm = _one_call_then("get_indicators", {"tickers": ["JPM"]})
+    _agent(llm, indicators=lambda **kw: seen.update(kw) or []).ask("q")
+    assert seen["indicators"] == INDICATORS
+
+
+def test_prompt_asks_for_figures_first_and_two_searches():
+    prompt = system_prompt(COMPANIES, INDICATORS, [2024])
+    assert "call get_indicators FIRST" in prompt
+    assert "search_filings at least twice" in prompt

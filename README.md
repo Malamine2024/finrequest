@@ -127,6 +127,8 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 
 **Chiffres : la couche gold, pas le texte.** Un passage peut citer le résultat d'un segment (« Net income was $10.6 billion » : segment Corporate de JPM, pour 58,5 G$ au niveau de la banque). L'agent prend donc les chiffres dans `annual_indicators` et le texte pour les explications.
 
+**Agent (notebook 06).** Llama 3.3 70B avec deux outils : `get_indicators` (couche gold) et `search_filings` (index, mode HYBRID). Premiers essais : laissé libre du nombre de passages, le LLM n'en demandait qu'un ; il prenait des chiffres dans le texte au lieu de la couche gold ; il a inventé un ticker (« RFB ») malgré la liste des valeurs permises, que l'API n'impose pas. Corrections : 6 passages fixés par le code ; consignes en étapes (chiffres d'abord, puis au moins deux recherches) ; tickers, indicateurs et sections vérifiés par le code, une valeur inconnue étant renvoyée au LLM avec la liste des valeurs permises.
+
 ## Prochaines étapes (phase A, suite)
 
 - [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`src/finrequest/data/indicators.yml`)
