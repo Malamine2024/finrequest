@@ -9,6 +9,9 @@ Deux sortes de citations :
 
 Le LLM ne vérifie pas ses citations (Llama 3.3 a écrit « [XBRL] » sur des chiffres
 lus dans un passage) : c'est donc le code qui le fait, après coup.
+
+GPT-OSS écrit parfois ses citations entre crochets asiatiques (« 【S1】 ») : ils sont
+ramenés à des crochets ordinaires avant la lecture (``normalize_brackets``).
 """
 
 from __future__ import annotations
@@ -18,6 +21,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+# Crochets « pleine largeur » de GPT-OSS → crochets ordinaires (même nombre de
+# caractères : les positions dans le texte ne changent pas).
+BRACKETS = str.maketrans({"【": "[", "】": "]", "［": "[", "］": "]"})
+# Deux citations séparées seulement par un signe d'opération : « [XBRL:…] - [XBRL:…] ».
+OPERATOR_RE = re.compile(r"^\s*[-+−–*/×]\s*$")
 BRACKET_RE = re.compile(r"\[([^\[\]]{1,200})\]")
 LABEL_RANGE_RE = re.compile(r"S(\d+)\s*[-–]\s*S?(\d+)")
 LABEL_RE = re.compile(r"S(\d+)")
@@ -39,6 +47,11 @@ WINDOW = 80  # caractères examinés autour d'une citation XBRL pour y trouver l
 APPROX = 0.01  # écart relatif toléré pour un chiffre « approché » (arrondi maladroit)
 
 
+def normalize_brackets(text: str) -> str:
+    """« 【S1】 » → « [S1] » : la forme demandée au LLM, la seule que lit la vérification."""
+    return text.translate(BRACKETS)
+
+
 def indicator_key(ticker: str, indicator: str, year: int) -> str:
     """Clé d'une valeur reçue de get_indicators : « JPM:net_income:2024 »."""
     return f"{ticker}:{indicator}:{int(year)}"
@@ -47,7 +60,7 @@ def indicator_key(ticker: str, indicator: str, year: int) -> str:
 def passage_labels(answer: str) -> list[str]:
     """Étiquettes de passages citées, dans l'ordre, sans doublon."""
     labels: list[str] = []
-    for inside in BRACKET_RE.findall(answer):
+    for inside in BRACKET_RE.findall(normalize_brackets(answer)):
         if "XBRL" in inside:
             continue
         found: list[int] = []
@@ -106,6 +119,46 @@ def number_near(answer: str, start: int, end: int, used: set[int] | None = None)
     return after[0] if after else None
 
 
+def sentence_bounds(answer: str, start: int, end: int) -> tuple[int, int]:
+    """Début et fin de la phrase (ou de la ligne) qui contient la citation."""
+    first = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
+    last = len(answer)
+    for sep in (". ", "\n"):
+        pos = answer.find(sep, end)
+        if pos != -1:
+            last = min(last, pos)
+    return first, last
+
+
+def matching_number(
+    answer: str, start: int, end: int, actual: float, used: set[int]
+) -> Number | None:
+    """Un montant de la phrase dont la valeur citée est l'arrondi exact.
+
+    Sert quand le montant le plus proche ne correspond pas, en particulier pour les
+    citations regroupées en fin de phrase (GPT-OSS, B10) : « from $49.6 billion in 2023
+    to $58.5 billion in 2024 [XBRL:…:2023] [XBRL:…:2024] ».
+    """
+    first, last = sentence_bounds(answer, start, end)
+    for n in _numbers(answer[first:last], first):
+        if n.start not in used and compare(n, actual) == "exact":
+            return n
+    return None
+
+
+def in_calculation(answer: str, spans: list[tuple[int, int]], i: int) -> bool:
+    """La citation n° i est-elle reliée à sa voisine par un signe + ou - ?
+
+    Llama 3.3 (B10) a « calculé » des montants absents de get_indicators en enchaînant
+    des citations : « $91.8 billion [XBRL:…total_liabilities…] - [XBRL:…total_equity…] ».
+    Une citation XBRL désigne une valeur reçue, pas un terme de calcul.
+    """
+    start, end = spans[i]
+    if i > 0 and OPERATOR_RE.match(answer[spans[i - 1][1] : start]):
+        return True
+    return i + 1 < len(spans) and bool(OPERATOR_RE.match(answer[end : spans[i + 1][0]]))
+
+
 def compare(written: Number, actual: float) -> str:
     """« exact » si le chiffre écrit est l'arrondi correct de la valeur, « approx » s'il
     s'en écarte de moins de 1 %, « mismatch » sinon."""
@@ -136,6 +189,10 @@ class Verification:
         return [c for c in self.xbrl if c["status"] != "exact"]
 
     @property
+    def calculations(self) -> int:
+        return sum(c["status"] == "calcul" for c in self.xbrl)
+
+    @property
     def reliable(self) -> bool:
         """Aucune citation inventée ni chiffre faux (un arrondi maladroit est toléré)."""
         return (
@@ -151,6 +208,11 @@ class Verification:
         ]
         for c in self.xbrl_problems:
             lines.append(f"  ⚠ {c['citation']} : {c['status']} ({c['detail']})")
+        if self.calculations:
+            lines.append(
+                f"  ⚠ {self.calculations} citation(s) XBRL dans un calcul : un chiffre absent "
+                "de get_indicators doit venir d'un passage, cité [S…]"
+            )
         if self.plain_xbrl:
             lines.append(f"  ⚠ {self.plain_xbrl} citation(s) « [XBRL] » sans indicateur ni année")
         if self.unknown_labels:
@@ -171,16 +233,19 @@ def verify(
     ``indicators`` : valeurs reçues de get_indicators, clé « JPM:net_income:2024 » ;
     ``sources`` : passages reçus de search_filings, clé = étiquette (« S1 »…).
     """
+    answer = normalize_brackets(answer)
     v = Verification(passages_received=len(sources))
     v.cited = passage_labels(answer)
     v.unknown_labels = [lb for lb in v.cited if lb not in sources]
     used: set[int] = set()  # montants déjà rattachés à une citation
+    brackets = [m for m in BRACKET_RE.finditer(answer) if XBRL_RE.search(m.group(1))]
+    spans = [(m.start(), m.end()) for m in brackets]
     for m in BRACKET_RE.finditer(answer):
-        inside = m.group(1)
-        if XBRL_PLAIN_RE.match(inside):
+        if XBRL_PLAIN_RE.match(m.group(1)):
             v.plain_xbrl += 1
-            continue
-        for x in XBRL_RE.finditer(inside):
+    for i, m in enumerate(brackets):
+        calcul = in_calculation(answer, spans, i)
+        for x in XBRL_RE.finditer(m.group(1)):
             ticker, indicator, year = x.group(1), x.group(2), int(x.group(3))
             citation = f"XBRL:{ticker}:{indicator}:{year}"
             key = indicator_key(ticker, indicator, year)
@@ -188,15 +253,25 @@ def verify(
                 v.xbrl.append({"citation": citation, "status": "not_received",
                                "detail": "valeur jamais reçue de get_indicators"})  # fmt: skip
                 continue
+            if calcul:
+                # Pas de montant rattaché : il appartient au calcul, pas à cette valeur.
+                detail = "citation utilisée dans un calcul (+ ou -) : interdit"
+                v.xbrl.append({"citation": citation, "status": "calcul", "detail": detail})
+                continue
             actual = indicators[key]
-            written = number_near(answer, m.start(), m.end(), used)
-            if written is not None:
-                used.add(written.start)
             if actual is None:
-                status, detail = "no_value", "valeur absente de la couche gold"
-            elif written is None:
+                v.xbrl.append({"citation": citation, "status": "no_value",
+                               "detail": "valeur absente de la couche gold"})  # fmt: skip
+                continue
+            written = number_near(answer, m.start(), m.end(), used)
+            if written is None or compare(written, actual) != "exact":
+                # Le montant le plus proche ne correspond pas : la valeur citée figure-t-elle
+                # ailleurs dans la phrase (citations regroupées) ?
+                written = matching_number(answer, m.start(), m.end(), actual, used) or written
+            if written is None:
                 status, detail = "no_number", "aucun montant à côté de la citation"
             else:
+                used.add(written.start)
                 status = compare(written, actual)
                 detail = (
                     f"écrit {answer[written.start : written.end].strip()}, valeur {actual:,.0f}"

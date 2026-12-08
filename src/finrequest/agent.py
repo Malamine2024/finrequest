@@ -10,6 +10,10 @@ La boucle (``Agent.ask``) est la boucle classique d'appel d'outils : on envoie l
 question et la description des outils au LLM ; s'il demande un outil, on l'exécute
 et on lui renvoie le résultat ; on recommence jusqu'à ce qu'il réponde en texte.
 
+Les consignes ne suffisent pas à imposer deux recherches (Llama 3.3 et GPT-OSS n'en
+faisaient qu'une, B10) : si le LLM veut répondre après une seule recherche, le code
+lui demande une deuxième recherche sous un autre angle (une seule relance).
+
 Ce module ne dépend pas de Databricks : le client LLM et les deux fonctions
 d'accès aux données sont fournis par l'appelant (le notebook 06 sur Databricks,
 de faux objets dans les tests).
@@ -24,7 +28,13 @@ from typing import Any
 
 import pandas as pd
 
-from finrequest.citations import Verification, indicator_key, passage_labels, verify
+from finrequest.citations import (
+    Verification,
+    indicator_key,
+    normalize_brackets,
+    passage_labels,
+    verify,
+)
 
 SECTIONS = ["mdna", "risk_factors", "business", "market_risk", "financial_statements", "other"]
 SEARCH_COLUMNS = [
@@ -36,6 +46,17 @@ SEARCH_COLUMNS = [
     "source_url",
     "text",
 ]
+# Modèle par défaut (B10) : GPT-OSS suit mieux les consignes de citation que Llama 3.3,
+# qui « calculait » des montants absents de get_indicators en enchaînant des citations.
+DEFAULT_MODEL = "databricks-gpt-oss-120b"
+# Message envoyé au LLM qui veut répondre après une seule recherche.
+SECOND_SEARCH = (
+    "You have searched the 10-K text only once. Before answering, call search_filings "
+    "again from a different angle: other 10-K wording (for a change in profit, expenses "
+    "and provisions if you searched revenue), or another section (for interest rate risk, "
+    "market_risk if you searched risk_factors). Then write your final answer, following "
+    "all the citation rules."
+)
 # Nombre de passages par recherche, fixé par le code : laissé au choix du LLM,
 # Llama 3.3 en demandait systématiquement un seul.
 NUM_RESULTS = 6
@@ -71,6 +92,10 @@ Follow these steps:
    - Every sentence that uses a passage ends with the passage label(s), e.g. [S3] or
      [S1][S4]: causes, context, and figures that get_indicators does not have. Never put
      an XBRL citation on a figure read in a passage.
+   - Never combine citations with + or - and never compute a figure from XBRL
+     citations. A figure that get_indicators does not have (noninterest revenue,
+     noninterest expense...) is taken from a passage and cited with its label [S2].
+   - Write citations with ordinary square brackets: [S1], [XBRL:JPM:net_income:2024].
    - If the tools do not contain the answer, say so plainly. Do not use outside
      knowledge for facts about the companies.
    - Answer in the language of the question. Report amounts in readable units
@@ -226,6 +251,13 @@ class AgentResult:
     # Valeurs reçues de get_indicators, clé « JPM:net_income:2024 » (une chaîne, pour
     # que le résultat reste convertible en JSON : MLflow l'enregistre dans la trace).
     indicators: dict[str, float | None] = field(default_factory=dict)
+    # Relances envoyées par le code (deuxième recherche imposée).
+    nudges: list[str] = field(default_factory=list)
+
+    @property
+    def searches(self) -> int:
+        """Nombre de recherches réussies dans les 10-K."""
+        return sum(s["tool"] == "search_filings" and not s["error"] for s in self.steps)
 
     def cited_sources(self) -> dict[str, dict[str, Any]]:
         """Les passages cités dans la réponse, sous toutes leurs formes :
@@ -236,6 +268,31 @@ class AgentResult:
         """Contrôle des citations : XBRL réellement reçues et chiffres conformes,
         passages réellement reçus."""
         return verify(self.answer, self.indicators, self.sources)
+
+
+def coerce_arguments(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Accepte une valeur seule là où une liste est attendue.
+
+    GPT-OSS envoie parfois ``"tickers": "JPM"`` au lieu de ``["JPM"]`` (B10) : pandas
+    échouait, et le LLM devait recommencer l'appel.
+    """
+    if name != "get_indicators":
+        return args
+    args = dict(args)
+    tickers = args.get("tickers")
+    if isinstance(tickers, str):
+        args["tickers"] = [t.strip() for t in tickers.split(",") if t.strip()]
+    years = args.get("fiscal_years")
+    if isinstance(years, int | str):
+        args["fiscal_years"] = [int(years)]
+    return args
+
+
+def search_key(args: dict[str, Any]) -> tuple[Any, ...]:
+    """Une recherche, réduite à ce qui change son résultat (mots et filtres)."""
+    query = " ".join(str(args.get("query", "")).lower().split())
+    year = args.get("fiscal_year")
+    return (query, args.get("ticker"), None if year is None else int(year), args.get("section"))
 
 
 class Agent:
@@ -315,7 +372,18 @@ class Agent:
     def _run_tool(self, name: str, args: dict[str, Any], result: AgentResult) -> Any:
         if name not in ("get_indicators", "search_filings"):
             raise ValueError(f"unknown tool: {name}")
+        args = coerce_arguments(name, args)
         self._check(name, args)
+        if name == "search_filings":
+            done = [
+                search_key(s["arguments"])
+                for s in result.steps
+                if s["tool"] == "search_filings" and not s["error"]
+            ]
+            if search_key(args) in done:
+                raise ValueError(
+                    "this exact search was already done: change the wording or the section"
+                )
         if name == "get_indicators":
             # Tous les indicateurs des entreprises et années demandées : quelques dizaines
             # de lignes, et le LLM ne cite plus en [XBRL] un chiffre qu'il n'a pas reçu.
@@ -369,7 +437,14 @@ class Agent:
             msg = self._complete(messages, use_tools=True)
             calls = msg.tool_calls or []
             if not calls:
-                result.answer = message_text(msg.content)
+                text = message_text(msg.content)
+                if result.searches == 1 and not result.nudges:
+                    # Une seule recherche : on demande la deuxième avant d'accepter la réponse.
+                    messages.append({"role": "assistant", "content": text})
+                    messages.append({"role": "user", "content": SECOND_SEARCH})
+                    result.nudges.append(SECOND_SEARCH)
+                    continue
+                result.answer = normalize_brackets(text)
                 return result
             messages.append(
                 {
@@ -417,5 +492,7 @@ class Agent:
                 "content": "Answer now with the information gathered so far.",
             }
         )
-        result.answer = message_text(self._complete(messages, use_tools=False).content)
+        result.answer = normalize_brackets(
+            message_text(self._complete(messages, use_tools=False).content)
+        )
         return result

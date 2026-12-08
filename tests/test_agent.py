@@ -38,7 +38,8 @@ class FakeLLM:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **kwargs):
-        self.requests.append(kwargs)
+        # Copie de la liste des messages : l'agent continue de la remplir ensuite.
+        self.requests.append({**kwargs, "messages": list(kwargs["messages"])})
         return SimpleNamespace(choices=[SimpleNamespace(message=self.replies.pop(0))])
 
 
@@ -139,7 +140,7 @@ def test_tool_loop_runs_tools_and_labels_sources():
         return select_indicators(GOLD, **kw)
 
     def search(**kw):
-        seen["search"] = kw
+        seen.setdefault("first_search", kw)
         return [_passage("c1"), _passage("c2")]
 
     llm = FakeLLM(
@@ -168,17 +169,26 @@ def test_tool_loop_runs_tools_and_labels_sources():
                     ),
                 ]
             ),
+            # Deuxième recherche (B10 : sinon le code la demande avant d'accepter la réponse).
+            _message(
+                calls=[_call("3", "search_filings", {"query": "expenses", "fiscal_year": 2024})]
+            ),
             _message("Net income rose to $58.5 billion [XBRL], driven by fees [S2]."),
         ]
     )
     result = _agent(llm, indicators, search).ask("Why did JPM's profit rise?")
 
-    assert seen["search"] == {
+    assert seen["first_search"] == {
         "query": "net income increased",
         "filters": {"ticker": "JPM", "fiscal_year": 2024, "section": "mdna"},
         "num_results": NUM_RESULTS,  # fixé par le code, quoi que demande le LLM
     }
-    assert [s["tool"] for s in result.steps] == ["get_indicators", "search_filings"]
+    assert [s["tool"] for s in result.steps] == [
+        "get_indicators",
+        "search_filings",
+        "search_filings",
+    ]
+    assert result.nudges == []  # deux recherches spontanées : pas de relance
     assert list(result.sources) == ["S1", "S2"]
     assert list(result.cited_sources()) == ["S2"]
     # Le 2e appel au LLM contient l'historique : réponse assistant + 2 résultats d'outils.
@@ -274,6 +284,7 @@ def test_get_indicators_returns_all_indicators_and_feeds_verification():
                 calls=[
                     _call("1", "get_indicators", {"tickers": ["JPM"], "fiscal_years": [2024]}),
                     _call("2", "search_filings", {"query": "a", "fiscal_year": 2024}),
+                    _call("3", "search_filings", {"query": "b", "fiscal_year": 2024}),
                 ]
             ),
             _message(
@@ -309,3 +320,95 @@ def test_message_text_handles_block_lists():
     assert message_text(None) == "" and message_text("plain") == "plain"
     llm = FakeLLM([_message(blocks)])
     assert _agent(llm).ask("q").answer == "Final answer [S1]."
+
+
+# --- B10 : deuxième recherche imposée, formats tolérés -------------------------------
+
+
+def _search(call_id, query, section=None):
+    args = {"query": query, "ticker": "JPM", "fiscal_year": 2024}
+    if section:
+        args["section"] = section
+    return _message(calls=[_call(call_id, "search_filings", args)])
+
+
+def test_single_search_gets_one_nudge_then_answer_is_accepted():
+    # Observé avec les deux modèles (B10) : une seule recherche, puis la réponse.
+    llm = FakeLLM(
+        [
+            _search("1", "interest rate risk", "risk_factors"),
+            _message("Draft answer [S1]."),
+            _search("2", "interest rate sensitivity net interest income", "market_risk"),
+            _message("Final answer [S1][S7]."),
+        ]
+    )
+    calls = iter([[_passage(f"c{i}") for i in range(6)], [_passage("c9")]])
+    result = _agent(llm, search=lambda **kw: next(calls)).ask("BAC rate risks?")
+    assert result.answer == "Final answer [S1][S7]."
+    assert result.searches == 2 and len(result.nudges) == 1
+    # Le LLM a reçu son brouillon puis la relance, avant de chercher à nouveau.
+    third = llm.requests[2]["messages"]
+    assert third[-2] == {"role": "assistant", "content": "Draft answer [S1]."}
+    assert third[-1]["role"] == "user" and "search_filings again" in third[-1]["content"]
+
+
+def test_nudge_is_sent_only_once():
+    llm = FakeLLM(
+        [
+            _search("1", "a"),
+            _message("Draft."),
+            _message("Still one search."),  # le LLM refuse : sa réponse est acceptée
+        ]
+    )
+    result = _agent(llm, search=lambda **kw: [_passage("c1")]).ask("q")
+    assert result.answer == "Still one search." and len(result.nudges) == 1
+
+
+def test_no_nudge_without_search_or_after_a_failed_one():
+    # Question purement chiffrée (WFC vs C) : aucune recherche, aucune relance.
+    llm = _one_call_then("get_indicators", {"tickers": ["JPM"]}, "Figures only.")
+    result = _agent(llm).ask("q")
+    assert result.answer == "Figures only." and result.nudges == []
+    # Une recherche en erreur ne compte pas comme une recherche faite.
+    llm = _one_call_then("search_filings", {"query": "a", "fiscal_year": 2024, "section": "x"})
+    result = _agent(llm).ask("q")
+    assert result.searches == 0 and result.nudges == []
+
+
+def test_identical_search_is_refused():
+    llm = FakeLLM(
+        [
+            _search("1", "net income increased"),
+            _search("2", "Net  income increased"),  # mêmes mots, mêmes filtres
+            _search("3", "net income increased", "mdna"),  # autre section : accepté
+            _message("done"),
+        ]
+    )
+    result = _agent(llm, search=lambda **kw: [_passage("c1")]).ask("q")
+    assert [bool(s["error"]) for s in result.steps] == [False, True, False]
+    assert "already done" in result.steps[1]["error"]
+
+
+def test_single_ticker_and_year_are_accepted_as_lists():
+    # GPT-OSS (B10) : « "tickers": "JPM" » faisait échouer pandas.
+    seen = {}
+    llm = _one_call_then("get_indicators", {"tickers": "JPM, BAC", "fiscal_years": 2024})
+    result = _agent(llm, indicators=lambda **kw: seen.update(kw) or []).ask("q")
+    assert result.steps[0]["error"] is None
+    assert seen["tickers"] == ["JPM", "BAC"] and seen["fiscal_years"] == [2024]
+
+
+def test_answer_brackets_are_normalized():
+    llm = FakeLLM([_message("Rates rose\u3010S1\u3011.")])
+    assert _agent(llm).ask("q").answer == "Rates rose[S1]."
+
+
+def test_prompt_forbids_calculated_citations():
+    prompt = system_prompt(COMPANIES, INDICATORS, [2024])
+    assert "Never combine citations with + or -" in prompt
+
+
+def test_default_model_is_gpt_oss():
+    from finrequest.agent import DEFAULT_MODEL
+
+    assert DEFAULT_MODEL == "databricks-gpt-oss-120b"

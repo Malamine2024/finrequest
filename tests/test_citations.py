@@ -3,6 +3,8 @@
 from finrequest.citations import number_near, passage_labels, verify
 
 GOLD = {
+    "JPM:revenue:2024": 177_556e6,
+    "JPM:net_interest_income:2024": 92_583e6,
     "JPM:net_income:2023": 49_552e6,
     "JPM:net_income:2024": 58_471e6,
     "WFC:total_assets:2024": 1_929_845e6,
@@ -97,3 +99,56 @@ def test_two_citations_in_one_sentence_observed_on_databricks():
     )
     v = verify(answer, GOLD, SOURCES)
     assert [c["status"] for c in v.xbrl] == ["exact", "exact"] and v.reliable
+
+
+# --- B10 : réponses réelles du 8 décembre 2026 ---------------------------------------
+
+
+def test_grouped_citations_at_end_of_sentence_gpt_oss():
+    # GPT-OSS : deux citations regroupées après les deux montants (« NON » à tort en B9.2).
+    answer = (
+        "JPMorgan Chase's net income rose from **$49.6 billion in 2023** to "
+        "**$58.5 billion in 2024**, an increase of about 18% "
+        "[ XBRL:JPM:net_income:2023 ] [ XBRL:JPM:net_income:2024 ]."
+    )
+    v = verify(answer, GOLD, SOURCES)
+    assert [c["status"] for c in v.xbrl] == ["exact", "exact"] and v.reliable
+
+
+def test_grouped_citations_with_comma_llama():
+    answer = (
+        "Net income was $58.5 billion in 2024, up 18% from $49.6 billion in 2023 "
+        "[XBRL:JPM:net_income:2024], [XBRL:JPM:net_income:2023]."
+    )
+    v = verify(answer, GOLD, SOURCES)
+    assert [c["status"] for c in v.xbrl] == ["exact", "exact"]
+
+
+def test_wrong_amount_in_sentence_is_still_a_mismatch():
+    # La recherche dans la phrase n'accepte qu'un montant exact : 10,6 reste faux.
+    answer = "Corporate earned $10.6 billion, versus $2.8 billion [XBRL:JPM:net_income:2024]."
+    assert verify(answer, GOLD, SOURCES).xbrl[0]["status"] == "mismatch"
+
+
+def test_calculated_citations_llama():
+    # Llama 3.3 : revenus hors intérêts « calculés » à partir de deux citations.
+    answer = (
+        "Revenue was $177.6 billion [XBRL:JPM:revenue:2024]. Noninterest revenue was "
+        "$85.0 billion [XBRL:JPM:revenue:2024] - [XBRL:JPM:net_interest_income:2024], "
+        "up 23%."
+    )
+    v = verify(answer, GOLD, SOURCES)
+    assert [c["status"] for c in v.xbrl] == ["exact", "calcul", "calcul"]
+    assert v.calculations == 2 and not v.reliable
+    assert "dans un calcul" in v.summary()
+
+
+def test_fullwidth_brackets_gpt_oss():
+    # GPT-OSS : « 【S1】【S4】 » n'était pas lu (0 passage cité en B9.2).
+    answer = (
+        "Funding costs rise\u3010S4\u3011\u3010S3\u3011. "
+        "NI was $58.5 billion\u3010XBRL:JPM:net_income:2024\u3011."
+    )
+    assert passage_labels(answer) == ["S4", "S3"]
+    v = verify(answer, GOLD, SOURCES)
+    assert v.cited == ["S4", "S3"] and v.xbrl[0]["status"] == "exact"

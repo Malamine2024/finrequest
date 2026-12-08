@@ -8,8 +8,10 @@
 # MAGIC - **`search_filings`** : les passages des 10-K, par l'index vectoriel du notebook 05
 # MAGIC   (mode HYBRID, filtres entreprise / année / section).
 # MAGIC
-# MAGIC Le LLM (Llama 3.3 70B) décide quels outils appeler, reformule ses recherches dans le
-# MAGIC vocabulaire des 10-K, puis rédige une réponse chiffrée et sourcée.
+# MAGIC Le LLM (GPT-OSS 120B par défaut, Llama 3.3 70B en comparaison) décide quels outils
+# MAGIC appeler, reformule ses recherches dans le vocabulaire des 10-K, puis rédige une réponse
+# MAGIC chiffrée et sourcée. S'il veut répondre après une seule recherche, le code lui en
+# MAGIC demande une deuxième, sous un autre angle (une seule relance).
 # MAGIC Chaque question est tracée dans MLflow (outils appelés, passages reçus, réponse).
 # MAGIC
 # MAGIC Prérequis : notebooks 03 (gold) et 05 (index en ligne, point de terminaison `finrequest-vs`).
@@ -38,10 +40,17 @@ import pandas as pd
 from databricks.sdk import WorkspaceClient
 from databricks.vector_search.client import VectorSearchClient
 
-from finrequest.agent import SEARCH_COLUMNS, Agent, parse_search_result, select_indicators
+from finrequest.agent import (
+    DEFAULT_MODEL,
+    SEARCH_COLUMNS,
+    Agent,
+    parse_search_result,
+    select_indicators,
+)
 from finrequest.config import companies
 
-MODELS = ["databricks-meta-llama-3-3-70b-instruct", "databricks-gpt-oss-120b"]
+# Le premier modèle de la liste est celui du menu par défaut (GPT-OSS depuis B10).
+MODELS = [DEFAULT_MODEL, "databricks-meta-llama-3-3-70b-instruct"]
 dbutils.widgets.text("catalog", "workspace", "Catalogue")
 dbutils.widgets.dropdown("model", MODELS[0], MODELS, "Modèle")
 catalog = dbutils.widgets.get("catalog")
@@ -150,6 +159,8 @@ def montrer(question, agent=agent):
     for s in r.steps:
         erreur = f"  ERREUR : {s['error']}" if s["error"] else ""
         print(f"  - {s['tool']} {s['arguments']} → {s['n_results']} résultat(s){erreur}")
+    if r.nudges:
+        print("  (relance du code : deuxième recherche demandée)")
     print("-" * 100)
     print(r.verification().summary())
     cites = r.cited_sources()
@@ -225,7 +236,8 @@ display(
 # MAGIC %md
 # MAGIC ### Comparaison des deux modèles
 # MAGIC Les 5 questions sont posées à chaque modèle de `MODELS`. Pour chaque réponse : l'ordre
-# MAGIC des outils, le nombre de recherches, la vérification des citations et la durée.
+# MAGIC des outils, le nombre de recherches réussies, la relance éventuelle du code, la
+# MAGIC vérification des citations (dont les citations utilisées dans un calcul) et la durée.
 # MAGIC Les réponses complètes restent dans `comparaison` (et dans les traces MLflow).
 # MAGIC Compter 5 à 10 minutes.
 
@@ -249,10 +261,12 @@ for model in MODELS:
                 "modele": model.removeprefix("databricks-"),
                 "question": i,
                 "indicateurs_en_premier": bool(outils) and outils[0] == "get_indicators",
-                "recherches": outils.count("search_filings"),
+                "recherches": r.searches,
+                "relance": len(r.nudges),
                 "erreurs_outils": sum(bool(s["error"]) for s in r.steps),
                 "xbrl_exactes": v.xbrl_ok,
                 "xbrl_problemes": len(v.xbrl_problems) + v.plain_xbrl,
+                "xbrl_calculs": v.calculations,
                 "passages_cites": len(v.cited),
                 "passages_recus": v.passages_received,
                 "fiable": v.reliable,
