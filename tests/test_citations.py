@@ -87,3 +87,13 @@ def test_plain_integers_are_not_amounts():
     answer = "In 2024, up 18% [XBRL:JPM:net_income:2024]."
     start = answer.index("[XBRL")
     assert number_near(answer, start, answer.index("]", start) + 1) is None
+
+
+def test_two_citations_in_one_sentence_observed_on_databricks():
+    # Réponse réelle de Llama 3.3 (B9) : la 1re citation était rattachée à tort au 49,6.
+    answer = (
+        "JPMorgan Chase's net income was $58.5 billion in 2024 [XBRL:JPM:net_income:2024] "
+        "and $49.6 billion in 2023 [XBRL:JPM:net_income:2023]."
+    )
+    v = verify(answer, GOLD, SOURCES)
+    assert [c["status"] for c in v.xbrl] == ["exact", "exact"] and v.reliable

@@ -84,9 +84,9 @@ def _numbers(text: str, offset: int = 0) -> list[Number]:
 def number_near(answer: str, start: int, end: int, used: set[int] | None = None) -> Number | None:
     """Le montant le plus proche d'une citation, dans la même phrase.
 
-    Le montant peut précéder la citation (« $58.5 billion [XBRL:…] ») ou la suivre
-    (« net income [XBRL:…] was $58.5 billion »). Un montant déjà rattaché à une
-    citation précédente (positions dans ``used``) n'est pas réutilisé.
+    On prend le dernier montant avant la citation (« $58.5 billion [XBRL:…] ») ; à
+    défaut, le premier après (« net income [XBRL:…] was $58.5 billion »). Un montant
+    déjà rattaché à une citation précédente (positions dans ``used``) n'est pas réutilisé.
     """
     used = used or set()
     sentence_start = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
@@ -96,11 +96,14 @@ def number_near(answer: str, start: int, end: int, used: set[int] | None = None)
         pos = answer.find(sep, end)
         if pos != -1:
             stop = min(stop, pos)
-    candidates = [(start - n.end, n) for n in _numbers(answer[before_from:start], before_from)] + [
-        (n.start - end, n) for n in _numbers(answer[end : min(stop, end + WINDOW)], end)
-    ]
-    candidates = [(d, n) for d, n in candidates if n.start not in used]
-    return min(candidates, key=lambda c: c[0])[1] if candidates else None
+    # Le montant qui précède la citation a la priorité (c'est la forme demandée au LLM) :
+    # dans « $58.5 billion in 2024 [XBRL:…2024] and $49.6 billion in 2023 [XBRL:…2023] »,
+    # le montant le plus proche de la 1re citation est 49,6, qui appartient à la 2e.
+    before = [n for n in _numbers(answer[before_from:start], before_from) if n.start not in used]
+    if before:
+        return before[-1]
+    after = [n for n in _numbers(answer[end : min(stop, end + WINDOW)], end) if n.start not in used]
+    return after[0] if after else None
 
 
 def compare(written: Number, actual: float) -> str:

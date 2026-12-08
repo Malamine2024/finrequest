@@ -79,11 +79,15 @@ client = WorkspaceClient().serving_endpoints.get_open_ai_client()
 # MAGIC %md
 # MAGIC ### Les deux outils et le suivi MLflow
 # MAGIC `mlflow.openai.autolog()` enregistre chaque appel au LLM ; `@mlflow.trace` enregistre
-# MAGIC chaque appel d'outil. Les traces s'affichent sous chaque cellule et dans l'onglet
-# MAGIC **Experiments** du notebook.
+# MAGIC chaque appel d'outil. Les traces s'affichent sous chaque cellule et dans l'expérience
+# MAGIC `finrequest_agent` de votre dossier personnel (menu **Experiments**).
 
 # COMMAND ----------
 
+# Expérience MLflow nommée, dans votre dossier personnel : l'expérience par défaut est
+# liée au notebook et disparaît si le dossier Git est supprimé ou recréé.
+moi = WorkspaceClient().current_user.me().user_name
+mlflow.set_experiment(f"/Users/{moi}/finrequest_agent")
 mlflow.openai.autolog()
 
 
