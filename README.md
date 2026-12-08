@@ -51,6 +51,7 @@ src/finrequest/
   gold.py      indicateurs annuels, couverture, identité comptable
   filings.py   téléchargement des rapports 10-K (texte) et de leur annexe EX-13
   sections.py  texte des 10-K : extraction, sections (Item 1, 1A, 7…), passages
+  agent.py     agent : LLM + outils (indicateurs gold, recherche dans les 10-K)
 notebooks/     notebooks Databricks (format source .py)
 databricks.yml job du pipeline décrit en code (Databricks Asset Bundle)
 scripts/       ingestion depuis votre ordinateur (solution de repli)
@@ -113,6 +114,18 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 **Couverture.** Les indicateurs sectoriels ne sont mesurés que sur leur secteur. L'actif et le passif manquent pour l'exercice le plus ancien de chaque entreprise : un 10-K présente trois ans de résultats, mais deux ans de bilan.
 
 **Hors périmètre.** Les ventilations (par secteur d'activité, par région) ne sont pas dans l'API `companyfacts` ; les concepts propres à une entreprise (extensions de taxonomie) sont ignorés ; les émetteurs canadiens (40-F en IFRS) ne sont pas encore traités.
+
+## Phase B : RAG sur les 10-K, choix et limites
+
+**Index vectoriel (notebook 05).** Index Delta Sync de Databricks Vector Search sur `finrequest_silver.filing_chunks`, embeddings gérés `databricks-gte-large-en` (8 192 tokens : les passages d'environ 1 000 tokens ne sont pas tronqués ; `bge-large-en` est limité à 512). Synchronisation à la demande (TRIGGERED), par le flux de modifications de la table.
+
+**Durée du premier calcul.** Les 21 659 passages ont demandé environ 5 h 30 : le modèle d'embeddings facturé au token a un débit plafonné (paquets de 200 passages toutes les 2 à 4 minutes sur le compte d'essai). Les synchronisations suivantes ne traitent que les passages modifiés, à condition que le notebook 04 ne réécrive pas toute la table : il fait aujourd'hui un `overwrite`, à remplacer par un `MERGE` avant d'automatiser le job.
+
+**Qualité de la recherche (tests sur JPM 2024).** Une question posée telle quelle (« why did net income change ») ramène des passages hors sujet ; reformulée dans le vocabulaire des 10-K (« net income increased… driven by… »), elle ramène les cinq bons passages en mode HYBRID. L'agent reformule donc ses recherches. En HYBRID, les tableaux aplatis, riches en mots-clés, peuvent passer devant le texte explicatif. Sans filtre d'année, les facteurs de risque, recopiés d'un rapport à l'autre, reviennent en double.
+
+**Pas de reclasseur.** Le reclasseur intégré à Vector Search n'est pas activé sur le compte d'essai. `BAAI/bge-reranker-base`, testé dans le notebook, a dégradé l'ordre : il ne lit que 512 tokens par passage et connaît mal la finance.
+
+**Chiffres : la couche gold, pas le texte.** Un passage peut citer le résultat d'un segment (« Net income was $10.6 billion » : segment Corporate de JPM, pour 58,5 G$ au niveau de la banque). L'agent prend donc les chiffres dans `annual_indicators` et le texte pour les explications.
 
 ## Prochaines étapes (phase A, suite)
 
