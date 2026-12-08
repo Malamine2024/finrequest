@@ -24,7 +24,7 @@ from typing import Any
 
 import pandas as pd
 
-from finrequest.citations import Verification, passage_labels, verify
+from finrequest.citations import Verification, indicator_key, passage_labels, verify
 
 SECTIONS = ["mdna", "risk_factors", "business", "market_risk", "financial_statements", "other"]
 SEARCH_COLUMNS = [
@@ -223,8 +223,9 @@ class AgentResult:
     answer: str
     steps: list[dict[str, Any]] = field(default_factory=list)
     sources: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # Valeurs reçues de get_indicators : (ticker, indicateur, année) -> valeur.
-    indicators: dict[tuple[str, str, int], float | None] = field(default_factory=dict)
+    # Valeurs reçues de get_indicators, clé « JPM:net_income:2024 » (une chaîne, pour
+    # que le résultat reste convertible en JSON : MLflow l'enregistre dans la trace).
+    indicators: dict[str, float | None] = field(default_factory=dict)
 
     def cited_sources(self) -> dict[str, dict[str, Any]]:
         """Les passages cités dans la réponse, sous toutes leurs formes :
@@ -324,8 +325,9 @@ class Agent:
                 fiscal_years=args.get("fiscal_years"),
             )
             for r in rows:
-                key = (r["ticker"], r["indicator"], int(r["fiscal_year"]))
-                result.indicators[key] = r["value"]
+                result.indicators[indicator_key(r["ticker"], r["indicator"], r["fiscal_year"])] = r[
+                    "value"
+                ]
             return rows
         if name == "search_filings":
             filters = build_filters(

@@ -39,6 +39,11 @@ WINDOW = 80  # caractères examinés autour d'une citation XBRL pour y trouver l
 APPROX = 0.01  # écart relatif toléré pour un chiffre « approché » (arrondi maladroit)
 
 
+def indicator_key(ticker: str, indicator: str, year: int) -> str:
+    """Clé d'une valeur reçue de get_indicators : « JPM:net_income:2024 »."""
+    return f"{ticker}:{indicator}:{int(year)}"
+
+
 def passage_labels(answer: str) -> list[str]:
     """Étiquettes de passages citées, dans l'ordre, sans doublon."""
     labels: list[str] = []
@@ -155,12 +160,12 @@ class Verification:
 
 def verify(
     answer: str,
-    indicators: dict[tuple[str, str, int], float | None],
+    indicators: dict[str, float | None],
     sources: dict[str, Any],
 ) -> Verification:
     """Vérifie les citations d'une réponse.
 
-    ``indicators`` : valeurs reçues de get_indicators, clé (ticker, indicateur, année) ;
+    ``indicators`` : valeurs reçues de get_indicators, clé « JPM:net_income:2024 » ;
     ``sources`` : passages reçus de search_filings, clé = étiquette (« S1 »…).
     """
     v = Verification(passages_received=len(sources))
@@ -175,7 +180,7 @@ def verify(
         for x in XBRL_RE.finditer(inside):
             ticker, indicator, year = x.group(1), x.group(2), int(x.group(3))
             citation = f"XBRL:{ticker}:{indicator}:{year}"
-            key = (ticker, indicator, year)
+            key = indicator_key(ticker, indicator, year)
             if key not in indicators:
                 v.xbrl.append({"citation": citation, "status": "not_received",
                                "detail": "valeur jamais reçue de get_indicators"})  # fmt: skip

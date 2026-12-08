@@ -1,5 +1,6 @@
 """Tests de l'agent avec un faux LLM : on vérifie la boucle, pas l'intelligence du modèle."""
 
+import dataclasses
 import json
 from types import SimpleNamespace
 
@@ -283,7 +284,9 @@ def test_get_indicators_returns_all_indicators_and_feeds_verification():
     )
     result = _agent(llm, indicators, lambda **kw: [_passage("c1"), _passage("c2")]).ask("q")
     assert seen["indicators"] == INDICATORS
-    assert result.indicators[("JPM", "net_income", 2024)] == 58.471e9
+    assert result.indicators["JPM:net_income:2024"] == 58.471e9
+    # MLflow enregistre le résultat dans la trace : il doit être convertible en JSON.
+    json.dumps(dataclasses.asdict(result))
     assert list(result.cited_sources()) == ["S1", "S2"]  # la forme [S1, S2] est lue
     v = result.verification()
     assert [c["status"] for c in v.xbrl] == ["exact", "not_received"]

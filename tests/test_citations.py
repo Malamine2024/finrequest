@@ -3,10 +3,10 @@
 from finrequest.citations import number_near, passage_labels, verify
 
 GOLD = {
-    ("JPM", "net_income", 2023): 49_552e6,
-    ("JPM", "net_income", 2024): 58_471e6,
-    ("WFC", "total_assets", 2024): 1_929_845e6,
-    ("JPM", "deposits", 2024): None,
+    "JPM:net_income:2023": 49_552e6,
+    "JPM:net_income:2024": 58_471e6,
+    "WFC:total_assets:2024": 1_929_845e6,
+    "JPM:deposits:2024": None,
 }
 SOURCES = {f"S{i}": {} for i in range(1, 7)}
 
