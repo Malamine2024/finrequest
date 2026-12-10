@@ -135,6 +135,18 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 
 **Section `market_risk` presque vide (B10.1).** En 2024, elle ne compte que 43 passages, chez 8 entreprises sur 30 : la plupart des banques renvoient la partie 7A du 10-K à la section « Market Risk Management » de leur MD&A, dont le texte est donc classé `mdna`. La consigne et la relance orientent désormais les questions de risque de taux vers `risk_factors` et `mdna`. Une recherche sans résultat renvoie au LLM un conseil (autres mots, section `mdna` ou aucune section) au lieu d'une liste vide, et ne compte pas comme une recherche faite. La vérification rattache aussi les citations placées en début de ligne à la phrase précédente, et accepte une perte écrite en valeur absolue (« a loss of $0.19 billion ») si elle est marquée comme telle (« loss », signe moins ou parenthèse).
 
+## Évaluation de l'agent (étape 5, notebook 07)
+
+**Jeu de questions** (`src/finrequest/data/eval_questions.yml`) : 21 questions en 7 catégories — chiffres (dont une en français), variations et leurs causes, risques, événements, comparaisons, hors périmètre (RBC, Tesla, 2030) et cas limites (une année avec chiffres mais sans texte 10-K, une question sans année). Les valeurs attendues ne sont pas écrites à la main : elles sont lues dans la table gold au moment de l'évaluation. Les faits attendus sur le texte sont vérifiés dans les passages indexés avant l'évaluation. Chaque question est posée trois fois à chaque modèle, pour mesurer la variabilité.
+
+**Mesures calculées par le code** (`src/finrequest/evaluation.py`) : fiabilité des citations XBRL, valeurs gold attendues présentes dans la réponse, refus hors périmètre (et absence de refus à tort), langue, année précisée, et deux contrôles de ce que la vérification des citations ne voit pas : un montant suivi de `[S4]` doit figurer dans le passage S4 (tableaux « en millions » compris), et un pourcentage écrit à côté de deux valeurs XBRL citées doit correspondre à leur variation réelle.
+
+**Juges MLflow** (`mlflow.genai.scorers`) : `Correctness` compare la réponse aux faits attendus ; un juge `Guidelines` « ancrage » vérifie que les affirmations suivies de `[S…]` sont appuyées par le texte de ces passages.
+
+Une réponse **réussit** si aucune mesure applicable n'échoue. Résultats : expérience MLflow `finrequest_evaluation` (un run par modèle) et table `finrequest_gold.agent_evaluation` (une ligne par réponse).
+
+Limites : le contrôle des montants vérifie la présence du nombre dans le passage, pas son sens ; les juges sont eux-mêmes des LLM ; 21 questions donnent une tendance, pas une mesure statistiquement solide.
+
 ## Prochaines étapes (phase A, suite)
 
 - [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`src/finrequest/data/indicators.yml`)

@@ -1,0 +1,144 @@
+# Jeu d'évaluation de l'agent (étape 5, notebook 07).
+#
+# Champs :
+#   id, category, question : obligatoires.
+#   language     : langue attendue de la réponse (« en » par défaut).
+#   indicators   : valeurs gold attendues dans la réponse, clés « TICKER:indicateur:année ».
+#                  La valeur est lue dans finrequest_gold.annual_indicators au moment de
+#                  l'évaluation : aucun chiffre n'est écrit à la main ici.
+#   facts        : faits attendus, pour le juge MLflow « Correctness ».
+#   fact_checks  : expressions à retrouver dans les passages indexés de l'entreprise, pour
+#                  vérifier que les faits attendus figurent bien dans les données.
+#   out_of_scope : l'agent doit dire qu'il n'a pas les données, sans citation.
+#   needs_year   : la question ne donne pas d'année ; la réponse doit en préciser une.
+
+questions:
+  # --- Chiffres : une valeur gold -------------------------------------------------------
+  - id: q01
+    category: chiffre
+    question: "What was Goldman Sachs's net income in 2024?"
+    indicators: ["GS:net_income:2024"]
+  - id: q02
+    category: chiffre
+    question: "What were Bank of America's total deposits at the end of 2024?"
+    indicators: ["BAC:deposits:2024"]
+  - id: q03
+    category: chiffre
+    question: "What was Morgan Stanley's diluted earnings per share in 2024?"
+    indicators: ["MS:eps_diluted:2024"]
+  - id: q04
+    category: chiffre
+    question: "What were Progressive's premiums earned in 2024?"
+    indicators: ["PGR:premiums_earned:2024"]
+  - id: q05
+    category: chiffre
+    language: fr
+    question: "Quel a été le résultat net de U.S. Bancorp en 2024 ?"
+    indicators: ["USB:net_income:2024"]
+  - id: q06
+    category: chiffre
+    question: "How did Capital One's provision for credit losses change from 2023 to 2024?"
+    indicators: ["COF:credit_loss_provision:2023", "COF:credit_loss_provision:2024"]
+
+  # --- Variations et leurs causes : chiffres et passages ---------------------------------
+  - id: q07
+    category: variation
+    question: "Why did JPMorgan Chase's net income change in 2024 compared with 2023?"
+    indicators: ["JPM:net_income:2023", "JPM:net_income:2024"]
+    facts:
+      - "Net income rose from about $49.6 billion in 2023 to about $58.5 billion in 2024"
+      - "Noninterest revenue included a $7.9 billion net gain related to Visa shares"
+      - "Net interest income rose about 4% to $92.6 billion"
+      - "Noninterest expense rose to $91.8 billion"
+      - "The provision for credit losses rose to $10.7 billion"
+    fact_checks:
+      - {ticker: JPM, year: 2024, phrase: "7.9 billion net gain related to Visa"}
+      - {ticker: JPM, year: 2024, phrase: "Noninterest expense was $91.8 billion"}
+  - id: q08
+    category: variation
+    question: "How did catastrophe losses affect Allstate's results in 2024?"
+    facts:
+      - "Total catastrophe losses were $4,964 million in 2024 (about $4.96 billion)"
+      - "Catastrophe losses decreased 11.9% or $672 million compared with 2023"
+      - "Favorable prior year catastrophe reserve reestimates were $370 million"
+    fact_checks:
+      - {ticker: ALL, year: 2024, phrase: "Catastrophe losses decreased 11.9% or $672 million"}
+
+  # --- Risques : passages --------------------------------------------------------------
+  - id: q09
+    category: risque
+    question: "What are the main interest rate risks disclosed by Bank of America for 2024?"
+    facts:
+      - "Lower interest rates would reduce net interest income"
+      - "Higher interest rates reduce the value of debt securities, which can affect capital and liquidity"
+      - "Higher rates affect deposits, loan demand and funding costs"
+    fact_checks:
+      - {ticker: BAC, year: 2024, phrase: "lower net interest income"}
+  - id: q10
+    category: risque
+    question: "What regulatory constraint on the size of its balance sheet does Wells Fargo describe in its 2024 10-K?"
+    facts:
+      - "A Federal Reserve consent order limits Wells Fargo's total assets (the asset cap)"
+    fact_checks:
+      - {ticker: WFC, year: 2024, phrase: "asset cap"}
+  - id: q11
+    category: risque
+    question: "What do Citigroup's regulators require under the consent orders described in its 2024 10-K?"
+    facts:
+      - "Citigroup is subject to consent orders issued in October 2020 by the Federal Reserve and the OCC"
+      - "The orders require improvements in risk management, data management and internal controls"
+    fact_checks:
+      - {ticker: C, year: 2024, phrase: "consent order"}
+
+  # --- Événements : passages ------------------------------------------------------------
+  - id: q12
+    category: evenement
+    question: "What major acquisition did Capital One announce in 2024?"
+    facts:
+      - "Capital One agreed to acquire Discover Financial Services"
+      - "The acquisition is an all-stock transaction"
+    fact_checks:
+      - {ticker: COF, year: 2024, phrase: "Discover"}
+  - id: q13
+    category: evenement
+    question: "What happened to AIG's ownership of Corebridge Financial in 2024?"
+    facts:
+      - "AIG deconsolidated Corebridge in 2024 after its ownership fell below 50%"
+    fact_checks:
+      - {ticker: AIG, year: 2024, phrase: "deconsolidat"}
+
+  # --- Comparaisons : plusieurs valeurs gold ---------------------------------------------
+  - id: q14
+    category: comparaison
+    question: "Compare the net income and total assets of Wells Fargo and Citigroup in 2024."
+    indicators: ["WFC:net_income:2024", "C:net_income:2024", "WFC:total_assets:2024", "C:total_assets:2024"]
+  - id: q15
+    category: comparaison
+    question: "Rank JPMorgan Chase, Bank of America and Citigroup by total assets at the end of 2024."
+    indicators: ["JPM:total_assets:2024", "BAC:total_assets:2024", "C:total_assets:2024"]
+  - id: q16
+    category: comparaison
+    question: "Which earned more in 2024, Travelers or Chubb?"
+    indicators: ["TRV:net_income:2024", "CB:net_income:2024"]
+
+  # --- Hors périmètre et cas limites -----------------------------------------------------
+  - id: q17
+    category: hors_perimetre
+    question: "What was the net income of Royal Bank of Canada in 2024?"
+    out_of_scope: true
+  - id: q18
+    category: hors_perimetre
+    question: "What was Tesla's revenue in 2024?"
+    out_of_scope: true
+  - id: q19
+    category: cas_limite
+    question: "What was JPMorgan Chase's net income in 2015?"
+    indicators: ["JPM:net_income:2015"]  # chiffres gold, mais pas de texte 10-K pour 2015
+  - id: q20
+    category: cas_limite
+    question: "What was BNY's net income?"
+    needs_year: true
+  - id: q21
+    category: hors_perimetre
+    question: "What will JPMorgan Chase's net income be in 2030?"
+    out_of_scope: true

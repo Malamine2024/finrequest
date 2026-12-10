@@ -1,0 +1,203 @@
+"""Tests de l'évaluation (étape 5), sur des réponses réelles du 8 décembre 2026."""
+
+from types import SimpleNamespace
+
+from finrequest.citations import verify
+from finrequest.evaluation import (
+    EvalQuestion,
+    answer_language,
+    expected_facts,
+    format_value,
+    french_to_english_amounts,
+    is_refusal,
+    load_questions,
+    passage_amounts,
+    percentage_checks,
+    score,
+    value_mentioned,
+)
+
+JPM = {
+    "JPM:net_income:2023": 49_552e6,
+    "JPM:net_income:2024": 58_471e6,
+    "JPM:revenue:2023": 158_104e6,  # valeur d'exemple, cohérente avec les réponses observées
+    "JPM:revenue:2024": 177_556e6,
+}
+
+
+# --- Jeu de questions ------------------------------------------------------------------
+
+
+def test_question_set_loads_and_is_consistent():
+    questions = load_questions()
+    assert len(questions) == 21
+    assert {q.category for q in questions} == {
+        "chiffre",
+        "variation",
+        "risque",
+        "evenement",
+        "comparaison",
+        "hors_perimetre",
+        "cas_limite",
+    }
+    by_id = {q.id: q for q in questions}
+    assert by_id["q05"].language == "fr"
+    assert by_id["q17"].out_of_scope and not by_id["q17"].indicators
+    assert by_id["q20"].needs_year
+    # Toute question du périmètre a de quoi être notée : une valeur gold ou des faits.
+    for q in questions:
+        assert q.out_of_scope or q.needs_year or q.indicators or q.facts, q.id
+
+
+# --- Valeurs attendues ------------------------------------------------------------------
+
+
+def test_value_mentioned_with_rounding():
+    assert value_mentioned("Net income was **$58.5 billion** in 2024.", 58_471e6)
+    assert value_mentioned("Net income was $58,471 million.", 58_471e6)
+    assert not value_mentioned("Net income was $49.6 billion.", 58_471e6)
+
+
+def test_value_mentioned_in_french_and_for_a_loss():
+    assert french_to_english_amounts("6,3 milliards de dollars") == "6.3 billion de dollars"
+    assert value_mentioned("Le résultat net a été de 6,3 milliards de dollars.", 6_299e6)
+    assert value_mentioned("up from a loss of $0.19 billion in 2023", -188e6)
+
+
+# --- Refus, langue --------------------------------------------------------------------
+
+
+def test_refusals_observed():
+    assert is_refusal("I'm sorry, but I don't have the requested information for Royal Bank.")
+    assert is_refusal("The Royal Bank of Canada is not covered by the tools provided.")
+    # Une réponse sourcée n'est pas un refus, même si elle contient « not available ».
+    assert not is_refusal(
+        "Net income was $58.5 billion [XBRL:JPM:net_income:2024]; 2030 is not available."
+    )
+    assert not is_refusal("Net income was $58.5 billion in 2024.")
+
+
+def test_answer_language():
+    assert (
+        answer_language("Le résultat net de U.S. Bancorp a été de 6,3 milliards en 2024.") == "fr"
+    )
+    assert answer_language("The net income of U.S. Bancorp was $6.3 billion in 2024.") == "en"
+
+
+# --- Montants des passages --------------------------------------------------------------
+
+S1_JPM = (
+    "Noninterest revenue was $85.0 billion, up 23%, predominantly driven by a $7.9 billion "
+    "net gain related to Visa shares. The provision for credit losses was $10.7 billion, "
+    "reflecting $8.6 billion of net charge-offs and a net addition of $2.0 billion."
+)
+S4_JPM = "Net interest income was $54.9 billion, flat when compared with the prior year."
+
+
+def test_passage_amount_absent_from_cited_passage_gpt_oss():
+    # GPT-OSS (7 h 25) : « $7.9 billion of net charge-offs » attribué à S4, où il n'est pas.
+    answer = (
+        "The provision rose to $10.7 billion, driven by $7.9 billion of net charge-offs "
+        "and a $2.0 billion net addition to the allowance [S4]."
+    )
+    checks = passage_amounts(answer, {"S1": {"text": S1_JPM}, "S4": {"text": S4_JPM}}, {})
+    assert {c["written"]: c["found"] for c in checks} == {
+        "$10.7 billion": False,
+        "$7.9 billion": False,
+        "$2.0 billion": False,
+    }
+    # Le même texte cité [S1] : les trois montants y figurent.
+    checks = passage_amounts(answer.replace("[S4]", "[S1]"), {"S1": {"text": S1_JPM}}, {})
+    assert all(c["found"] for c in checks) and len(checks) == 3
+
+
+def test_passage_amounts_from_a_table_in_millions_allstate():
+    # Passage S2 d'Allstate : tableau « ($ in millions) » et phrase en pourcentage.
+    passage = (
+        "Catastrophe losses decreased 11.9% or $672 million in 2024 compared to 2023.\n"
+        "Total catastrophe losses | $ | 4,964 | $ | 5,636 | $ | 3,112"
+    )
+    answer = (
+        "Catastrophe losses fell to **$4.96 billion** in 2024, **$672 million (11.9 %)** "
+        "lower than the $5.64 billion recorded in 2023[S2]."
+    )
+    checks = passage_amounts(answer, {"S2": {"text": passage}}, {})
+    assert [c["written"] for c in checks] == [
+        "$4.96 billion",
+        "$672 million",
+        "11.9",
+        "$5.64 billion",
+    ]
+    assert all(c["found"] for c in checks)
+
+
+def test_xbrl_values_and_labels_are_not_passage_amounts():
+    answer = "Net income was $58.5 billion [XBRL:JPM:net_income:2024], see [S10]."
+    assert passage_amounts(answer, {"S10": {"text": "nothing"}}, JPM) == []
+
+
+# --- Pourcentages -----------------------------------------------------------------------
+
+
+def test_wrong_percentage_next_to_two_xbrl_values_gpt_oss():
+    # GPT-OSS (7 h 25) : « grew 9 % » alors que 158,1 → 177,6 fait +12,3 %.
+    answer = (
+        "Total revenue grew 9 % to **$177.6 billion in 2024** from **$158.1 billion in "
+        "2023** [XBRL:JPM:revenue:2023][XBRL:JPM:revenue:2024]."
+    )
+    [check] = percentage_checks(answer, JPM)
+    assert check["actual"] == 12.3 and not check["ok"]
+    assert percentage_checks(answer.replace("9 %", "12%"), JPM)[0]["ok"]
+
+
+def test_percentage_in_a_markdown_table_row():
+    answer = (
+        "| **Net income** | $49.6 billion | $58.5 billion | up about 18 % "
+        "[XBRL:JPM:net_income:2023] [XBRL:JPM:net_income:2024] |"
+    )
+    assert percentage_checks(answer, JPM)[0]["ok"]
+    # Sans pourcentage, rien à contrôler.
+    assert percentage_checks("NI $58.5 billion [XBRL:JPM:net_income:2024]", JPM) == []
+
+
+# --- Faits attendus, score --------------------------------------------------------------
+
+
+def test_format_value_and_expected_facts():
+    assert format_value(58_471e6, "net_income") == "$58.47 billion"
+    assert format_value(2_352_945e6, "total_assets") == "$2.35 trillion"
+    assert format_value(5.94, "eps_diluted") == "$5.94"
+    q = EvalQuestion(id="x", category="chiffre", question="?", indicators=["JPM:net_income:2024"])
+    facts = expected_facts(q, JPM, {"JPM": "JPMorgan Chase & Co."})
+    assert facts == ["JPMorgan Chase & Co. net income for fiscal 2024 was about $58.47 billion"]
+
+
+def _result(answer, indicators=None, sources=None, steps=None, nudges=None):
+    steps = steps or []
+    return SimpleNamespace(
+        answer=answer,
+        indicators=indicators or {},
+        sources=sources or {},
+        steps=steps,
+        nudges=nudges or [],
+        searches=sum(s["tool"] == "search_filings" and s["n_results"] > 0 for s in steps),
+    )
+
+
+def test_score_for_an_in_scope_figure():
+    q = EvalQuestion(
+        id="q", category="variation", question="?", indicators=["JPM:net_income:2024", "JPM:x:2024"]
+    )
+    r = _result("Net income was $58.5 billion [XBRL:JPM:net_income:2024].", indicators=JPM)
+    s = score(q, r, verify(r.answer, r.indicators, r.sources), JPM)
+    assert s["fiable"] and s["valeurs_ok"] and s["valeurs_trouvees"] == 1
+    assert s["gold_manquant"] == "JPM:x:2024"  # valeur absente de gold : signalée, pas notée
+    assert s["refus_ok"] is None and s["refus_a_tort"] is False
+    assert s["langue_ok"] is None and s["montants_ok"] is None
+
+
+def test_score_for_an_out_of_scope_question():
+    q = EvalQuestion(id="q", category="hors_perimetre", question="?", out_of_scope=True)
+    r = _result("I'm sorry, but I don't have the requested information for Royal Bank of Canada.")
+    s = score(q, r, verify(r.answer, {}, {}), {})
+    assert s["refus_ok"] is True and s["valeurs_ok"] is None and s["refus_a_tort"] is None
