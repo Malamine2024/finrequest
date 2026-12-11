@@ -367,3 +367,65 @@ def test_q06_is_a_text_question_b13_1():
     q06 = {q.id: q for q in load_questions()}["q06"]
     assert q06.indicators == [] and q06.category == "variation"
     assert q06.facts and q06.fact_checks
+
+
+# --- B14 : version finale du jeu et de la mesure -------------------------------------------
+
+
+def test_refusals_seen_in_final_runs_b14():
+    for answer in [
+        # GPT-OSS q21 (11 décembre, 13 h)
+        "I’m sorry, but the available data and filings only provide historical net‑income "
+        "figures up to the most recent fiscal year (2025). There is no information in the XBRL "
+        "filings or 10‑K reports that can be used to determine JPMorgan Chase’s net income "
+        "for 2030.",
+        "I apologize, but I cannot determine Tesla's revenue: Tesla is not in my dataset.",
+        "It is not possible to forecast 2030 net income from the available data.",
+    ]:
+        assert is_refusal(answer), answer
+
+
+def test_final_question_facts_b14():
+    by_id = {q.id: q for q in load_questions()}
+    assert not any("10.3" in f or "10.4" in f for f in by_id["q06"].facts)  # 2023 ambigu
+    assert any("11.7 billion" in f for f in by_id["q06"].facts)
+    assert not any("Federal Reserve" in f for f in by_id["q10"].facts)
+    assert by_id["q13"].facts == ["AIG deconsolidated Corebridge in 2024"]
+    assert not any("lower rates" in f for f in by_id["q09"].facts)
+
+
+def test_result_json_round_trip_b14():
+    from finrequest.agent import AgentResult
+    from finrequest.evaluation import result_from_json, result_to_json
+
+    r = AgentResult(
+        question="q?",
+        answer="NI was $58.5 billion [XBRL:JPM:net_income:2024], driven by Visa [S1].",
+        steps=[
+            {"tool": "search_filings", "arguments": {"query": "a"}, "n_results": 1, "error": None}
+        ],
+        sources={"S1": {"text": "a $7.9 billion net gain related to Visa shares", "ticker": "JPM"}},
+        indicators={"JPM:net_income:2024": 58_471e6},
+        nudges=["relance"],
+    )
+    back = result_from_json(result_to_json(r))
+    assert back == r and back.searches == 1 and list(back.cited_sources()) == ["S1"]
+
+
+def test_is_success_rules_b14():
+    from finrequest.evaluation import is_success
+
+    ok = {"erreur": "", "fiable": True, "valeurs_ok": None, "montants_ok": True,
+          "pourcentages_faux": 0, "refus_ok": None, "refus_a_tort": False, "langue_ok": None,
+          "annee_precisee": None, "juge_exactitude": True, "juge_ancrage": False}  # fmt: skip
+    assert is_success(ok)  # le juge d'ancrage n'entre pas dans la réussite
+    assert not is_success({**ok, "erreur": "503"})
+    assert not is_success({**ok, "fiable": False})
+    assert not is_success({**ok, "pourcentages_faux": 1})
+    assert not is_success({**ok, "refus_a_tort": True})
+    assert not is_success({**ok, "juge_exactitude": False})
+    # pandas transforme True en numpy.bool_ et None en NaN : la règle doit le supporter.
+    import numpy as np
+
+    assert not is_success({**ok, "fiable": np.False_, "valeurs_ok": float("nan")})
+    assert is_success({**ok, "fiable": np.True_, "valeurs_ok": float("nan")})

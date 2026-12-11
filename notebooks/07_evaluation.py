@@ -18,8 +18,16 @@
 # MAGIC
 # MAGIC Prérequis : notebooks 03 (gold), 04 (passages) et 05 (index en ligne).
 # MAGIC Les widgets sont réglés par défaut sur un **premier essai** : `q05,q07,q17`, 1 répétition,
-# MAGIC GPT-OSS seul (environ 1 minute). **Évaluation complète** : vider `questions`, mettre
-# MAGIC `repetitions` = 3 et `modeles` = « les deux » (environ 35 minutes).
+# MAGIC GPT-OSS seul. **Évaluation complète** : `questions` vide, `repetitions` = 3, `modeles` =
+# MAGIC « les deux » ; avec 4 questions en parallèle (`paralleles`), environ 10 minutes.
+# MAGIC
+# MAGIC **Deux modes** (widget `mode`) :
+# MAGIC - `evaluer` : interroge les modèles. Chaque réponse est enregistrée **avec tout son
+# MAGIC   contexte** (outils, valeurs et passages reçus, colonne `resultat_json`) ;
+# MAGIC - `renoter` : recalcule les mesures et les juges sur les réponses enregistrées d'une
+# MAGIC   évaluation (la dernière par défaut, ou celle du widget `source`), **sans réinterroger
+# MAGIC   les modèles**. À utiliser quand seule la mesure change (règles du code, faits attendus).
+# MAGIC   Une question dont le texte a changé depuis l'évaluation d'origine est ignorée.
 
 # COMMAND ----------
 
@@ -34,6 +42,7 @@ dbutils.library.restartPython()
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 import mlflow
@@ -53,8 +62,12 @@ from finrequest.citations import verify
 from finrequest.config import companies
 from finrequest.evaluation import (
     SUMMARY_COLUMNS,
+    applicable,
     expected_facts,
+    is_success,
     load_questions,
+    result_from_json,
+    result_to_json,
     score,
     without_xbrl,
 )
@@ -66,18 +79,26 @@ dbutils.widgets.text("questions", "q05,q07,q17", "Questions (vide = toutes)")
 dbutils.widgets.text("repetitions", "1", "Répétitions")
 dbutils.widgets.dropdown("modeles", DEFAULT_MODEL, ["les deux", DEFAULT_MODEL, LLAMA], "Modèles")
 dbutils.widgets.dropdown("juges", "oui", ["oui", "non"], "Juges MLflow")
+dbutils.widgets.dropdown("mode", "evaluer", ["evaluer", "renoter"], "Mode")
+dbutils.widgets.text("source", "", "Évaluation à renoter (vide = la dernière)")
+dbutils.widgets.text("paralleles", "4", "Questions en parallèle")
 
 catalog = dbutils.widgets.get("catalog")
 choix = [x.strip() for x in dbutils.widgets.get("questions").split(",") if x.strip()]
 REPETITIONS = int(dbutils.widgets.get("repetitions"))
-MODELES = [DEFAULT_MODEL, LLAMA] if dbutils.widgets.get("modeles") == "les deux" else [
-    dbutils.widgets.get("modeles")
-]
+MODELES = (
+    [DEFAULT_MODEL, LLAMA]
+    if dbutils.widgets.get("modeles") == "les deux"
+    else [dbutils.widgets.get("modeles")]
+)
 JUGES = dbutils.widgets.get("juges") == "oui"
+MODE = dbutils.widgets.get("mode")
+SOURCE = dbutils.widgets.get("source").strip()
+PARALLELES = max(1, int(dbutils.widgets.get("paralleles")))
 
 QUESTIONS = [q for q in load_questions() if not choix or q.id in choix]
 print(f"{len(QUESTIONS)} question(s) × {REPETITIONS} répétition(s) × {len(MODELES)} modèle(s)")
-print("Modèles :", MODELES, "| juges :", JUGES)
+print("Modèles :", MODELES, "| juges :", JUGES, "| mode :", MODE, "| en parallèle :", PARALLELES)
 
 # COMMAND ----------
 
@@ -87,9 +108,11 @@ print("Modèles :", MODELES, "| juges :", JUGES)
 
 # COMMAND ----------
 
-gold = spark.table(f"{catalog}.finrequest_gold.annual_indicators").select(
-    "ticker", "fiscal_year", "indicator_id", "value", "unit"
-).toPandas()
+gold = (
+    spark.table(f"{catalog}.finrequest_gold.annual_indicators")
+    .select("ticker", "fiscal_year", "indicator_id", "value", "unit")
+    .toPandas()
+)
 text_years = [
     r.fiscal_year
     for r in spark.sql(
@@ -142,6 +165,7 @@ def make_agent(model):
         text_years=text_years,
     )
 
+
 # COMMAND ----------
 
 # MAGIC %md
@@ -157,16 +181,25 @@ for q in QUESTIONS:
     for key in q.indicators:
         lignes.append({"question": q.id, "controle": f"gold {key}", "present": key in GOLD_VALUES})
     for fc in q.fact_checks:
-        n = spark.sql(
-            f"""SELECT COUNT(*) AS n FROM {catalog}.finrequest_silver.filing_chunks
+        n = (
+            spark.sql(
+                f"""SELECT COUNT(*) AS n FROM {catalog}.finrequest_silver.filing_chunks
                 WHERE ticker = :t AND fiscal_year = :y AND lower(text) LIKE lower(:p)""",
-            args={"t": fc["ticker"], "y": int(fc["year"]), "p": f"%{fc['phrase']}%"},
-        ).first().n
-        lignes.append(
-            {"question": q.id, "controle": f"texte {fc['ticker']} {fc['year']} « {fc['phrase']} »",
-             "present": n > 0}
+                args={"t": fc["ticker"], "y": int(fc["year"]), "p": f"%{fc['phrase']}%"},
+            )
+            .first()
+            .n
         )
-gold_absent = [l["controle"] for l in lignes if l["controle"].startswith("gold") and not l["present"]]
+        lignes.append(
+            {
+                "question": q.id,
+                "controle": f"texte {fc['ticker']} {fc['year']} « {fc['phrase']} »",
+                "present": n > 0,
+            }
+        )
+gold_absent = [
+    l["controle"] for l in lignes if l["controle"].startswith("gold") and not l["present"]
+]
 if lignes:
     controles = pd.DataFrame(lignes)
     controles["present"] = controles["present"].map({True: "oui", False: "NON"})
@@ -218,8 +251,13 @@ def ask_with_retry(agent, question, essais=3, pause=30):
 
 
 def juger(q, result, facts):
-    out = {"juge_exactitude": None, "juge_exactitude_explication": "",
-           "juge_ancrage": None, "juge_ancrage_explication": "", "juge_erreur": ""}
+    out = {
+        "juge_exactitude": None,
+        "juge_exactitude_explication": "",
+        "juge_ancrage": None,
+        "juge_ancrage_explication": "",
+        "juge_erreur": "",
+    }
     try:
         if facts:
             f = exactitude(
@@ -232,8 +270,10 @@ def juger(q, result, facts):
         cites = result.cited_sources()
         if cites:
             f = ancrage(
-                inputs={"question": q.question,
-                        "passages": {lb: s.get("text") for lb, s in cites.items()}},
+                inputs={
+                    "question": q.question,
+                    "passages": {lb: s.get("text") for lb, s in cites.items()},
+                },
                 # B13 : sans les citations [XBRL:…] (chiffres de la table gold, vérifiés par
                 # le code), que le juge prenait pour des affirmations non appuyées.
                 outputs=without_xbrl(result.answer),
@@ -244,48 +284,111 @@ def juger(q, result, facts):
         out["juge_erreur"] = f"{type(e).__name__}: {e}"[:500]
     return out
 
+
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### Évaluation
-# MAGIC Un run MLflow par modèle. Chaque réponse est tracée (outils, passages, réponse).
+# MAGIC ### Évaluation (ou nouvelle notation)
+# MAGIC Les questions sont traitées en parallèle (`paralleles`). Une réponse est notée dès
+# MAGIC qu'elle arrive : mesures du code, puis juges. Un run MLflow par évaluation.
 
 # COMMAND ----------
 
 EVALUATION_ID = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+TABLE = f"{catalog}.finrequest_gold.agent_evaluation"
+PAR_ID = {q.id: q for q in QUESTIONS}
+
+
+def noter(q, modele, rep, result, secondes, erreur=""):
+    """Une ligne d'évaluation : mesures du code, juges, réussite, réponse complète."""
+    row = {"evaluation_id": EVALUATION_ID, "modele": modele, "question_id": q.id,
+           "categorie": q.category, "repetition": rep, "question": q.question,
+           "reponse": "", "erreur": erreur, "secondes": secondes, "resultat_json": ""}  # fmt: skip
+    if result is not None:
+        row["reponse"] = result.answer
+        row["resultat_json"] = result_to_json(result)
+        v = verify(result.answer, result.indicators, result.sources)
+        row.update(score(q, result, v, GOLD_VALUES))
+        if JUGES:
+            row.update(juger(q, result, expected_facts(q)))
+    row["reussite"] = is_success(row)
+    return row
+
+
+def interroger(agent, modele, q, rep):
+    t0 = time.time()
+    try:
+        result = ask_with_retry(agent, q.question)
+        return noter(q, modele, rep, result, round(time.time() - t0, 1))
+    except Exception as e:
+        erreur = f"{type(e).__name__}: {e}"[:500]
+        return noter(q, modele, rep, None, round(time.time() - t0, 1), erreur)
+
+
+def renoter(ligne):
+    q = PAR_ID[ligne["question_id"]]
+    result = result_from_json(ligne["resultat_json"])
+    return noter(q, ligne["modele"], int(ligne["repetition"]), result, float(ligne["secondes"]))
+
+
+taches = []
+if MODE == "evaluer":
+    for model in MODELES:
+        agent = make_agent(model)
+        label = model.replace("databricks-", "")
+        taches += [(interroger, (agent, label, q, rep))
+                   for q in QUESTIONS for rep in range(1, REPETITIONS + 1)]  # fmt: skip
+else:
+    if "resultat_json" not in spark.table(TABLE).columns:
+        raise ValueError("Aucune réponse complète enregistrée : lancer d'abord le mode evaluer.")
+    if not SOURCE:
+        SOURCE = (
+            spark.sql(f"SELECT MAX(evaluation_id) AS e FROM {TABLE} WHERE resultat_json <> ''")
+            .first()
+            .e
+        )
+    anciennes = spark.sql(
+        f"SELECT * FROM {TABLE} WHERE evaluation_id = :e AND resultat_json <> ''",
+        args={"e": SOURCE},
+    ).toPandas()
+    labels = {m.replace("databricks-", "") for m in MODELES}
+    ignorees = set()
+    for ligne in anciennes.to_dict("records"):
+        q = PAR_ID.get(ligne["question_id"])
+        if q is None or ligne["modele"] not in labels or not ligne.get("resultat_json"):
+            continue  # question non choisie, autre modèle, ou réponse en erreur (sans contexte)
+        if q.question != ligne["question"]:
+            ignorees.add(q.id)  # question reformulée depuis : la réponse ne lui correspond plus
+            continue
+        taches.append((renoter, (ligne,)))
+    EVALUATION_ID = f"{EVALUATION_ID} renotée ({SOURCE})"
+    print(f"Nouvelle notation de l'évaluation {SOURCE} : {len(taches)} réponse(s).")
+    if ignorees:
+        print("Questions reformulées depuis, ignorées (à réévaluer) :", sorted(ignorees))
+
 rows = []
-for model in MODELES:
-    agent = make_agent(model)
-    with mlflow.start_run(run_name=f"{model.replace('databricks-', '')} {EVALUATION_ID}"):
-        mlflow.log_params({"modele": model, "questions": len(QUESTIONS), "repetitions": REPETITIONS})
-        for q in QUESTIONS:
-            facts = expected_facts(q)
-            for rep in range(1, REPETITIONS + 1):
-                row = {"evaluation_id": EVALUATION_ID, "modele": model.replace("databricks-", ""),
-                       "question_id": q.id, "categorie": q.category, "repetition": rep,
-                       "question": q.question, "reponse": "", "erreur": ""}
-                t0 = time.time()
-                try:
-                    result = ask_with_retry(agent, q.question)
-                    row["secondes"] = round(time.time() - t0, 1)
-                    row["reponse"] = result.answer
-                    v = verify(result.answer, result.indicators, result.sources)
-                    row.update(score(q, result, v, GOLD_VALUES))
-                    if JUGES:
-                        row.update(juger(q, result, facts))
-                except Exception as e:
-                    row["secondes"] = round(time.time() - t0, 1)
-                    row["erreur"] = f"{type(e).__name__}: {e}"[:500]
-                rows.append(row)
-                print(f"{model[11:25]:14} {q.id} #{rep} {row['secondes']:>5}s "
-                      f"fiable={row.get('fiable')} valeurs={row.get('valeurs_ok')} "
-                      f"juge={row.get('juge_exactitude')} {row['erreur'][:60]}")
-        modele = pd.DataFrame([r for r in rows if r["modele"] == model.replace("databricks-", "")])
+debut = time.time()
+with mlflow.start_run(run_name=f"evaluation {EVALUATION_ID}"):
+    mlflow.log_params({"mode": MODE, "modeles": ", ".join(MODELES), "questions": len(QUESTIONS),
+                       "repetitions": REPETITIONS, "paralleles": PARALLELES})  # fmt: skip
+    with ThreadPoolExecutor(max_workers=PARALLELES) as pool:
+        futures = [pool.submit(fn, *args) for fn, args in taches]
+        for n, fut in enumerate(as_completed(futures), 1):
+            row = fut.result()
+            rows.append(row)
+            print(f"{n:>3}/{len(futures)} {row['modele'][:14]:14} {row['question_id']} "
+                  f"#{row['repetition']} {row['secondes']:>5}s réussite={row['reussite']} "
+                  f"{row['erreur'][:60]}")  # fmt: skip
+    rows.sort(key=lambda r: (r["modele"], r["question_id"], r["repetition"]))
+    resultats = pd.DataFrame(rows)
+    for modele, g in resultats.groupby("modele"):
+        mlflow.log_metric(f"{modele}/reussite", float(g["reussite"].mean()))
         for col in SUMMARY_COLUMNS:
-            if col in modele and modele[col].notna().any():
-                mlflow.log_metric(col, float(modele[col].dropna().astype(float).mean()))
-        mlflow.log_metric("secondes_moyennes", float(modele["secondes"].mean()))
-        mlflow.log_table(modele.astype(str), "evaluation.json")
+            if col in g and g[col].notna().any():
+                mlflow.log_metric(f"{modele}/{col}", float(g[col].dropna().astype(float).mean()))
+        mlflow.log_metric(f"{modele}/secondes_moyennes", float(g["secondes"].mean()))
+    mlflow.log_table(resultats.drop(columns=["resultat_json"]).astype(str), "evaluation.json")
+print(f"Terminé en {round((time.time() - debut) / 60, 1)} minutes.")
 
 # COMMAND ----------
 
@@ -293,7 +396,8 @@ for model in MODELES:
 # MAGIC ### Réussite d'une réponse
 # MAGIC Une réponse **réussit** si aucune mesure applicable n'échoue : citations fiables, valeurs
 # MAGIC attendues présentes, montants des passages retrouvés, pourcentages justes, refus correct,
-# MAGIC pas de refus à tort, bonne langue, année précisée, et juge d'exactitude favorable.
+# MAGIC pas de refus à tort, bonne langue, année précisée, et juge d'exactitude favorable. Le juge
+# MAGIC d'ancrage est affiché mais n'entre pas dans la réussite (règle : `is_success`).
 
 # COMMAND ----------
 
@@ -301,35 +405,8 @@ df = pd.DataFrame(rows)
 for col in SUMMARY_COLUMNS:
     if col not in df:
         df[col] = None
-
-
-def applicable(x):
-    """Mesure renseignée (ni None ni NaN) : pandas peut changer True en numpy.bool_."""
-    return x is not None and not (isinstance(x, float) and pd.isna(x))
-
-
-def faux(x):
-    return applicable(x) and not bool(x)
-
-
-def reussite(r):
-    if r["erreur"]:
-        return False
-    echecs = [
-        faux(r["fiable"]),
-        faux(r["valeurs_ok"]),
-        faux(r["montants_ok"]),
-        applicable(r.get("pourcentages_faux")) and r["pourcentages_faux"] > 0,
-        faux(r["refus_ok"]),
-        applicable(r["refus_a_tort"]) and bool(r["refus_a_tort"]),
-        faux(r["langue_ok"]),
-        faux(r["annee_precisee"]),
-        faux(r["juge_exactitude"]),
-    ]
-    return not any(echecs)
-
-
-df["reussite"] = df.apply(reussite, axis=1)
+# La règle de réussite est dans finrequest.evaluation.is_success (testée) ; elle a été
+# appliquée à chaque ligne pendant la notation.
 
 
 def taux(g):
@@ -356,9 +433,12 @@ display(df.groupby(["modele", "categorie"]).apply(taux, include_groups=False).re
 # COMMAND ----------
 
 display(
-    df.pivot_table(index=["question_id", "categorie"], columns="modele", values="reussite",
-                   aggfunc=lambda s: round(100 * s.mean()))
-    .reset_index()
+    df.pivot_table(
+        index=["question_id", "categorie"],
+        columns="modele",
+        values="reussite",
+        aggfunc=lambda s: round(100 * s.mean()),
+    ).reset_index()
 )
 
 # COMMAND ----------
@@ -370,10 +450,26 @@ display(
 
 # COMMAND ----------
 
-colonnes = ["modele", "question_id", "repetition", "fiable", "valeurs_ok", "montants_ok",
-            "detail_montants", "detail_pourcentages", "refus_ok", "refus_a_tort", "langue_ok",
-            "juge_exactitude", "juge_exactitude_explication", "juge_ancrage",
-            "juge_ancrage_explication", "juge_erreur", "erreur", "reponse"]
+colonnes = [
+    "modele",
+    "question_id",
+    "repetition",
+    "fiable",
+    "valeurs_ok",
+    "montants_ok",
+    "detail_montants",
+    "detail_pourcentages",
+    "refus_ok",
+    "refus_a_tort",
+    "langue_ok",
+    "juge_exactitude",
+    "juge_exactitude_explication",
+    "juge_ancrage",
+    "juge_ancrage_explication",
+    "juge_erreur",
+    "erreur",
+    "reponse",
+]
 echecs = df.loc[~df["reussite"], [c for c in colonnes if c in df]]
 if echecs.empty:
     # display() refuse un tableau vide (CANNOT_INFER_EMPTY_SCHEMA, B11.2).
@@ -391,9 +487,22 @@ else:
 
 # COMMAND ----------
 
-TEXTE = ["evaluation_id", "modele", "question_id", "categorie", "question", "reponse", "erreur",
-         "gold_manquant", "detail_montants", "detail_pourcentages", "juge_exactitude_explication",
-         "juge_ancrage_explication", "juge_erreur"]
+TEXTE = [
+    "evaluation_id",
+    "modele",
+    "question_id",
+    "categorie",
+    "question",
+    "reponse",
+    "erreur",
+    "resultat_json",
+    "gold_manquant",
+    "detail_montants",
+    "detail_pourcentages",
+    "juge_exactitude_explication",
+    "juge_ancrage_explication",
+    "juge_erreur",
+]
 table = df.copy()
 for col in ["detail_montants", "detail_pourcentages"]:
     if col in table:
@@ -414,4 +523,6 @@ for col in table.columns:
     .option("mergeSchema", "true")
     .saveAsTable(f"{catalog}.finrequest_gold.agent_evaluation")
 )
-print(f"{len(table)} lignes ajoutées à {catalog}.finrequest_gold.agent_evaluation ({EVALUATION_ID})")
+print(
+    f"{len(table)} lignes ajoutées à {catalog}.finrequest_gold.agent_evaluation ({EVALUATION_ID})"
+)

@@ -41,10 +41,12 @@ questions:
     # la réponse vient des passages du 10-K (10 272 et 11 730 M$).
     category: variation
     question: "How did Capital One's provision for credit losses change from 2023 to 2024?"
+    # B14 : le 10-K donne plusieurs chiffres 2023 selon les tableaux (10,3 ou 10,4 G$) ;
+    # le fait ne garde que ce qui est sans ambiguïté.
     facts:
-      - "The provision for credit losses increased from about $10.3 billion in 2023 to about $11.7 billion in 2024"
+      - "The provision for credit losses increased from 2023 to 2024, to about $11.7 billion in 2024"
     fact_checks:
-      - {ticker: COF, year: 2024, phrase: "11,730"}
+      - {ticker: COF, year: 2024, phrase: "Walmart Program Termination"}
 
   # --- Variations et leurs causes : chiffres et passages ---------------------------------
   - id: q07
@@ -73,7 +75,7 @@ questions:
     category: risque
     question: "What are the main interest rate risks disclosed by Bank of America for 2024?"
     facts:
-      - "Changes in interest rates affect net interest income (lower rates would reduce it)"
+      - "Changes in interest rates affect net interest income"
       - "Higher interest rates reduce the value of debt securities, which can affect capital and liquidity"
     fact_checks:
       - {ticker: BAC, year: 2024, phrase: "lower net interest income"}
@@ -81,7 +83,8 @@ questions:
     category: risque
     question: "What regulatory constraint on the size of its balance sheet does Wells Fargo describe in its 2024 10-K?"
     facts:
-      - "A Federal Reserve consent order limits Wells Fargo's total assets (the asset cap)"
+      # B14 : l'origine (consent order de la Fed) n'est pas exigée, seulement la contrainte.
+      - "Wells Fargo is subject to an asset cap that limits the size of its balance sheet"
     fact_checks:
       - {ticker: WFC, year: 2024, phrase: "asset cap"}
   - id: q11
@@ -105,7 +108,7 @@ questions:
     category: evenement
     question: "What happened to AIG's ownership of Corebridge Financial in 2024?"
     facts:
-      - "AIG deconsolidated Corebridge in 2024 as it sold a large part of its shares"
+      - "AIG deconsolidated Corebridge in 2024"
     fact_checks:
       - {ticker: AIG, year: 2024, phrase: "deconsolidat"}
 

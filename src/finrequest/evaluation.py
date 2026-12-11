@@ -20,12 +20,14 @@ module n'importe ni MLflow ni Spark, pour rester testable en local.
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from finrequest.agent import AgentResult
 from finrequest.citations import (
     BRACKET_RE,
     XBRL_RE,
@@ -52,9 +54,11 @@ TABLE_SCALES = (1.0, 1e3, 1e6, 1e9)
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|percent\b)", re.IGNORECASE)
 REFUSAL_RE = re.compile(
     r"not covered|not available|(?:don't|do not|doesn't|does not) (?:have|contain)|no data|"
-    r"not (?:in|part of) (?:the|my|our)|unable to|not able to|"
-    r"cannot (?:provide|answer|find)|not one of the (?:companies|\d+)|"
-    r"isn't covered|outside|n'est pas couvert|pas de donn|aucune donn|ne dispose pas",
+    r"no information|not (?:in|part of) (?:the|my|our)|unable to|not able to|"
+    r"(?:cannot|can't|could not|couldn't) (?:provide|answer|find|determine)|not possible to|"
+    r"not one of the (?:companies|\d+)|i'm sorry|i am sorry|i apologi[sz]e|"
+    r"isn't covered|outside|n'est pas couvert|pas de donn|aucune donn|ne dispose pas|"
+    r"je suis désolé|impossible de",
     re.IGNORECASE,
 )
 # Apostrophe typographique (« don’t ») → apostrophe droite, avant les recherches de mots.
@@ -323,3 +327,52 @@ SUMMARY_COLUMNS = [
     "juge_exactitude",
     "juge_ancrage",
 ]
+
+
+# --- Réponses enregistrées et réussite (B14) ----------------------------------------------
+
+
+def result_to_json(result: AgentResult) -> str:
+    """Toute la réponse de l'agent (outils, valeurs et passages reçus) en JSON.
+
+    Enregistrée avec chaque ligne d'évaluation : on peut ensuite recalculer les mesures
+    (mode « renoter » du notebook 07) sans réinterroger les modèles.
+    """
+    return json.dumps(asdict(result), ensure_ascii=False, default=str)
+
+
+def result_from_json(text: str) -> AgentResult:
+    return AgentResult(**json.loads(text))
+
+
+def applicable(x: Any) -> bool:
+    """Mesure renseignée : ni None ni NaN (pandas change None en NaN et True en numpy.bool_)."""
+    return x is not None and not (isinstance(x, float) and math.isnan(x))
+
+
+def is_success(row: dict[str, Any]) -> bool:
+    """Une réponse réussit si aucune mesure applicable n'échoue.
+
+    Comptent : citations XBRL fiables, valeurs gold attendues présentes, montants des
+    passages retrouvés, pourcentages justes, refus correct hors périmètre, pas de refus à
+    tort, langue, année précisée, juge d'exactitude. Le juge d'ancrage n'y entre pas : il
+    s'est montré trop peu fiable (consignes mal comprises) pour décider seul d'un échec.
+    """
+    if row.get("erreur"):
+        return False
+
+    def failed(col: str) -> bool:
+        x = row.get(col)
+        return applicable(x) and not bool(x)
+
+    def true(col: str) -> bool:
+        x = row.get(col)
+        return applicable(x) and bool(x)
+
+    pourcentages = row.get("pourcentages_faux")
+    return not (
+        any(failed(c) for c in ("fiable", "valeurs_ok", "montants_ok", "refus_ok"))
+        or any(failed(c) for c in ("langue_ok", "annee_precisee", "juge_exactitude"))
+        or (applicable(pourcentages) and pourcentages > 0)
+        or true("refus_a_tort")
+    )
