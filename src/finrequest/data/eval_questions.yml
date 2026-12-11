@@ -37,10 +37,14 @@ questions:
     question: "Quel a été le résultat net de U.S. Bancorp en 2024 ?"
     indicators: ["USB:net_income:2024"]
   - id: q06
-    category: chiffre
+    # B13.1 : la table gold n'a pas la provision de Capital One (concept XBRL non retenu) ;
+    # la réponse vient des passages du 10-K (10 272 et 11 730 M$).
+    category: variation
     question: "How did Capital One's provision for credit losses change from 2023 to 2024?"
-    indicators: ["COF:credit_loss_provision:2023", "COF:credit_loss_provision:2024"]
-    facts: ["The provision for credit losses increased from 2023 to 2024"]
+    facts:
+      - "The provision for credit losses increased from about $10.3 billion in 2023 to about $11.7 billion in 2024"
+    fact_checks:
+      - {ticker: COF, year: 2024, phrase: "11,730"}
 
   # --- Variations et leurs causes : chiffres et passages ---------------------------------
   - id: q07

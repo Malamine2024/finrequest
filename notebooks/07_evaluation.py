@@ -166,12 +166,17 @@ for q in QUESTIONS:
             {"question": q.id, "controle": f"texte {fc['ticker']} {fc['year']} « {fc['phrase']} »",
              "present": n > 0}
         )
+gold_absent = [l["controle"] for l in lignes if l["controle"].startswith("gold") and not l["present"]]
 if lignes:
     controles = pd.DataFrame(lignes)
     controles["present"] = controles["present"].map({True: "oui", False: "NON"})
     display(controles)
 else:
     print("Rien à vérifier pour ces questions (ni valeur gold ni fait attendu).")
+# B13.1 : une valeur gold attendue absente fausse la mesure (q06 attendait la provision de
+# Capital One, absente de gold) : on s'arrête avant d'interroger les modèles.
+if gold_absent:
+    raise ValueError(f"Valeurs gold attendues absentes, corriger le jeu : {gold_absent}")
 
 # COMMAND ----------
 
@@ -195,6 +200,21 @@ ancrage = Guidelines(
         "or one table line read as another) is not supported.",
     ],
 )
+
+
+def ask_with_retry(agent, question, essais=3, pause=30):
+    """B13.1 : une indisponibilité passagère du service (503, 429) n'est pas une réponse.
+
+    On attend puis on réessaie (2 fois) ; une autre erreur, ou un 3e échec, est notée."""
+    for essai in range(1, essais + 1):
+        try:
+            return agent.ask(question)
+        except Exception as e:
+            passagere = any(t in str(e) for t in ("503", "429", "temporarily unavailable"))
+            if not passagere or essai == essais:
+                raise
+            print(f"   service indisponible, nouvel essai dans {pause} s ({essai}/{essais - 1})")
+            time.sleep(pause)
 
 
 def juger(q, result, facts):
@@ -246,7 +266,7 @@ for model in MODELES:
                        "question": q.question, "reponse": "", "erreur": ""}
                 t0 = time.time()
                 try:
-                    result = agent.ask(q.question)
+                    result = ask_with_retry(agent, q.question)
                     row["secondes"] = round(time.time() - t0, 1)
                     row["reponse"] = result.answer
                     v = verify(result.answer, result.indicators, result.sources)

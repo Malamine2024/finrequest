@@ -326,3 +326,44 @@ def test_citation_supporting_a_percentage_is_a_variation_b13():
     # Sans pourcentage dans la phrase, une citation sans montant reste un problème.
     v = verify(answer.replace("a 4 % rise", "a rise"), gold, {})
     assert v.xbrl[1]["status"] == "no_number" and not v.reliable
+
+
+# --- B13.1 : troisième évaluation (11 décembre 2026, 12 h) --------------------------------
+
+
+def test_citations_after_a_concluding_sentence_b13_1():
+    # GPT-OSS q16 : citations placées après « Therefore, … » (2 « no_number » à tort).
+    gold = {"CB:net_income:2024": 9_272e6, "TRV:net_income:2024": 4_999e6}
+    answer = (
+        "Chubb reported net income of $9.3 billion in fiscal 2024, while Travelers reported net "
+        "income of $5.0 billion in the same year. Therefore, Chubb had the higher net income in "
+        "2024. [XBRL:CB:net_income:2024][XBRL:TRV:net_income:2024]"
+    )
+    assert [c["status"] for c in verify(answer, gold, {}).xbrl] == ["exact", "exact"]
+
+
+def test_variation_citation_followed_by_another_amount_b13_1():
+    # Llama q07 : la citation 2023 sert au « up 4% » ; le montant suivant (85,0 G$) est un
+    # autre poste et ne doit pas lui être rattaché.
+    answer = (
+        "Net interest income was $92.6 billion, up 4% [XBRL:JPM:net_interest_income:2024], "
+        "[XBRL:JPM:net_interest_income:2023], and noninterest revenue was $85.0 billion, up 23% "
+        "[S1]."
+    )
+    gold = {"JPM:net_interest_income:2023": 89_267e6, "JPM:net_interest_income:2024": 92_583e6}
+    v = verify(answer, gold, {"S1": {}})
+    assert [c["status"] for c in v.xbrl] == ["exact", "variation"] and v.reliable
+    # Sans aucun pourcentage dans la phrase, le montant suivant reste rattaché, et faux.
+    v = verify(answer.replace("up 4% ", "").replace(", up 23%", ""), gold, {"S1": {}})
+    assert v.xbrl[1]["status"] == "mismatch"
+    # Avec un seul pourcentage, qui ne correspond pas (23 % au lieu de +3,7 %), la citation est
+    # acceptée par verify, mais le contrôle des pourcentages de l'évaluation le signale.
+    wrong = answer.replace("up 4% ", "")
+    assert not percentage_checks(wrong, gold)[0]["ok"]
+
+
+def test_q06_is_a_text_question_b13_1():
+    # La table gold n'a pas la provision de Capital One : q06 attendait des valeurs absentes.
+    q06 = {q.id: q for q in load_questions()}["q06"]
+    assert q06.indicators == [] and q06.category == "variation"
+    assert q06.facts and q06.fact_checks

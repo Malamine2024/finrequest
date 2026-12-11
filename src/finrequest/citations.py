@@ -123,16 +123,18 @@ def _numbers(text: str, offset: int = 0) -> list[Number]:
 def sentence_start(answer: str, start: int) -> int:
     """Début de la phrase (ou de la ligne) d'une citation.
 
-    Si la citation ouvre sa ligne, sans montant devant (GPT-OSS, B10.1 :
-    « …total assets of $1.93 trillion. ⏎ [XBRL:…] [XBRL:…] »), elle se rapporte
-    à la phrase précédente : on remonte d'une phrase.
+    Si la citation ouvre sa phrase ou sa ligne, sans montant devant, elle se rapporte à
+    **toute la ligne** qui précède :
+    - B10.1 : « …total assets of $1.93 trillion. ⏎ [XBRL:…] [XBRL:…] » ;
+    - B13.1 : « …$9.3 billion…$5.0 billion… Therefore, Chubb had the higher net income in
+      2024. [XBRL:…][XBRL:…] » (les montants sont deux phrases plus haut).
     """
     first = max(answer.rfind(". ", 0, start), answer.rfind("\n", 0, start)) + 1
     if first > 0 and not LEFTOVER_RE.sub("", BRACKET_RE.sub("", answer[first:start])):
         k = first - 1
         while k > 0 and answer[k] in " \n.*":
             k -= 1
-        first = max(answer.rfind(". ", 0, k), answer.rfind("\n", 0, k)) + 1
+        first = answer.rfind("\n", 0, k) + 1  # début de la ligne précédente
     return first
 
 
@@ -297,7 +299,7 @@ def verify(
     v.cited = passage_labels(answer)
     v.unknown_labels = [lb for lb in v.cited if lb not in sources]
     used: set[int] = set()  # montants déjà rattachés à une citation
-    places: list[tuple[int, str, str, int, int, int]] = []  # pour les citations de variation
+    places: list[tuple[int, str, str, int, int, int, bool]] = []  # citations de variation
     brackets = [m for m in BRACKET_RE.finditer(answer) if XBRL_RE.search(m.group(1))]
     spans = [(m.start(), m.end()) for m in brackets]
     for m in BRACKET_RE.finditer(answer):
@@ -337,13 +339,14 @@ def verify(
                     f"écrit {answer[written.start : written.end].strip()}, valeur {actual:,.0f}"
                 )
             v.xbrl.append({"citation": citation, "status": status, "detail": detail})
-            places.append((len(v.xbrl) - 1, ticker, indicator, year, m.start(), m.end()))
+            after = written is not None and written.start >= m.end()  # montant après la citation
+            places.append((len(v.xbrl) - 1, ticker, indicator, year, m.start(), m.end(), after))
     _accept_variation_citations(answer, v, places)
     return v
 
 
 def _accept_variation_citations(
-    answer: str, v: Verification, places: list[tuple[int, str, str, int, int, int]]
+    answer: str, v: Verification, places: list[tuple[int, str, str, int, int, int, bool]]
 ) -> None:
     """Citation d'une année sans montant écrit, qui sert à un pourcentage (B13).
 
@@ -352,9 +355,14 @@ def _accept_variation_citations(
     acceptée (statut « variation ») si la même phrase cite une autre année du même
     indicateur avec un montant exact, et contient un pourcentage. La justesse du
     pourcentage est contrôlée à part (``evaluation.percentage_checks``).
+
+    B13.1 : même chose quand le seul montant trouvé est **après** la citation (« up 4%
+    [XBRL:…:2024], [XBRL:…:2023], and noninterest revenue was $85.0 billion ») : ce montant
+    appartient à un autre poste.
     """
-    for i, ticker, indicator, year, start, end in places:
-        if v.xbrl[i]["status"] != "no_number":
+    for i, ticker, indicator, year, start, end, after in places:
+        status = v.xbrl[i]["status"]
+        if not (status == "no_number" or (after and status not in ("exact", "approx"))):
             continue
         bounds = sentence_bounds(answer, start, end)
         if not PERCENT_IN_SENTENCE_RE.search(answer[bounds[0] : bounds[1]]):
@@ -362,7 +370,7 @@ def _accept_variation_citations(
         if any(
             v.xbrl[j]["status"] == "exact" and (t, ind) == (ticker, indicator) and y != year
             and sentence_bounds(answer, s, e) == bounds
-            for j, t, ind, y, s, e in places
+            for j, t, ind, y, s, e, _after in places
         ):  # fmt: skip
             v.xbrl[i]["status"] = "variation"
             v.xbrl[i]["detail"] = "citation d'une variation (pourcentage vérifié à part)"
