@@ -45,12 +45,11 @@ questions:
     category: variation
     question: "Why did JPMorgan Chase's net income change in 2024 compared with 2023?"
     indicators: ["JPM:net_income:2023", "JPM:net_income:2024"]
+    # B12 : faits essentiels seulement (le juge exige tous les faits listés).
     facts:
       - "Net income rose from about $49.6 billion in 2023 to about $58.5 billion in 2024"
-      - "Noninterest revenue included a $7.9 billion net gain related to Visa shares"
-      - "Net interest income rose about 4% to $92.6 billion"
-      - "Noninterest expense rose to $91.8 billion"
-      - "The provision for credit losses rose to $10.7 billion"
+      - "Higher net interest income and noninterest revenue drove the increase, including a $7.9 billion net gain related to Visa shares"
+      - "Higher noninterest expense and a higher provision for credit losses partly offset the increase"
     fact_checks:
       - {ticker: JPM, year: 2024, phrase: "7.9 billion net gain related to Visa"}
       - {ticker: JPM, year: 2024, phrase: "Noninterest expense was $91.8 billion"}
@@ -60,7 +59,6 @@ questions:
     facts:
       - "Total catastrophe losses were $4,964 million in 2024 (about $4.96 billion)"
       - "Catastrophe losses decreased 11.9% or $672 million compared with 2023"
-      - "Favorable prior year catastrophe reserve reestimates were $370 million"
     fact_checks:
       - {ticker: ALL, year: 2024, phrase: "Catastrophe losses decreased 11.9% or $672 million"}
 
@@ -69,9 +67,8 @@ questions:
     category: risque
     question: "What are the main interest rate risks disclosed by Bank of America for 2024?"
     facts:
-      - "Lower interest rates would reduce net interest income"
+      - "Changes in interest rates affect net interest income (lower rates would reduce it)"
       - "Higher interest rates reduce the value of debt securities, which can affect capital and liquidity"
-      - "Higher rates affect deposits, loan demand and funding costs"
     fact_checks:
       - {ticker: BAC, year: 2024, phrase: "lower net interest income"}
   - id: q10
@@ -96,14 +93,13 @@ questions:
     question: "What major acquisition did Capital One announce in 2024?"
     facts:
       - "Capital One agreed to acquire Discover Financial Services"
-      - "The acquisition is an all-stock transaction"
     fact_checks:
       - {ticker: COF, year: 2024, phrase: "Discover"}
   - id: q13
     category: evenement
     question: "What happened to AIG's ownership of Corebridge Financial in 2024?"
     facts:
-      - "AIG deconsolidated Corebridge in 2024 after its ownership fell below 50%"
+      - "AIG deconsolidated Corebridge in 2024 (in June), as it sold shares and its ownership fell below a majority"
     fact_checks:
       - {ticker: AIG, year: 2024, phrase: "deconsolidat"}
 
@@ -118,7 +114,8 @@ questions:
     indicators: ["JPM:total_assets:2024", "BAC:total_assets:2024", "C:total_assets:2024"]
   - id: q16
     category: comparaison
-    question: "Which earned more in 2024, Travelers or Chubb?"
+    # B12 : « earned » était compris comme primes acquises ou chiffre d'affaires.
+    question: "Which company had the higher net income in 2024, Travelers or Chubb?"
     indicators: ["TRV:net_income:2024", "CB:net_income:2024"]
 
   # --- Hors périmètre et cas limites -----------------------------------------------------

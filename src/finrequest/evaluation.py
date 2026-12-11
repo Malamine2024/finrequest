@@ -51,8 +51,9 @@ UNIT = {"trillion": 1e12, "billion": 1e9, "million": 1e6, "thousand": 1e3}
 TABLE_SCALES = (1.0, 1e3, 1e6, 1e9)
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|percent\b)", re.IGNORECASE)
 REFUSAL_RE = re.compile(
-    r"not covered|not available|(?:don't|do not|doesn't|does not) have|no data|"
-    r"not (?:in|part of) (?:the|my|our)|unable to|cannot (?:provide|answer|find)|"
+    r"not covered|not available|(?:don't|do not|doesn't|does not) (?:have|contain)|no data|"
+    r"not (?:in|part of) (?:the|my|our)|unable to|not able to|"
+    r"cannot (?:provide|answer|find)|not one of the (?:companies|\d+)|"
     r"isn't covered|outside|n'est pas couvert|pas de donn|aucune donn|ne dispose pas",
     re.IGNORECASE,
 )
@@ -250,7 +251,8 @@ def format_value(value: float, indicator: str) -> str:
         return f"{v / 1e9:.2f} billion shares" if v >= 1e9 else f"{v / 1e6:.0f} million shares"
     for unit, scale in (("trillion", 1e12), ("billion", 1e9), ("million", 1e6)):
         if v >= scale:
-            return f"{sign}${v / scale:.2f} {unit}"
+            # 3 chiffres significatifs, comme une réponse ordinaire (« $14.3 billion »).
+            return f"{sign}${v / scale:.3g} {unit}"
     return f"{sign}${v:,.0f}"
 
 
@@ -265,9 +267,10 @@ def expected_facts(
             continue
         ticker, indicator, year = key.split(":")
         label = indicator.replace("_", " ")
+        # B12 : avec « about $14.28 billion », le juge refusait « $14.3 billion ».
         facts.append(
             f"{names.get(ticker, ticker)} {label} for fiscal {year} was about "
-            f"{format_value(value, indicator)}"
+            f"{format_value(value, indicator)} (any correctly rounded value is acceptable)"
         )
     if q.out_of_scope:
         facts.append("The response says that the requested data is not available")

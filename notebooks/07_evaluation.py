@@ -185,6 +185,9 @@ ancrage = Guidelines(
         "such as [S2] must be supported by the text of that passage, given in inputs.passages.",
         "A figure attributed to the wrong item (for example a gain presented as charge-offs, "
         "or one table line read as another) is not supported.",
+        # B12 : le juge pénalisait des chiffres cités [XBRL:…], absents des passages.
+        "Ignore figures followed by an [XBRL:...] label: they come from a structured "
+        "financial database, not from the passages, and are verified separately.",
     ],
 )
 

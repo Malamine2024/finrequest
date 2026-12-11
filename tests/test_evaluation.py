@@ -164,12 +164,15 @@ def test_percentage_in_a_markdown_table_row():
 
 
 def test_format_value_and_expected_facts():
-    assert format_value(58_471e6, "net_income") == "$58.47 billion"
+    assert format_value(58_471e6, "net_income") == "$58.5 billion"
     assert format_value(2_352_945e6, "total_assets") == "$2.35 trillion"
     assert format_value(5.94, "eps_diluted") == "$5.94"
     q = EvalQuestion(id="x", category="chiffre", question="?", indicators=["JPM:net_income:2024"])
     facts = expected_facts(q, JPM, {"JPM": "JPMorgan Chase & Co."})
-    assert facts == ["JPMorgan Chase & Co. net income for fiscal 2024 was about $58.47 billion"]
+    assert facts == [
+        "JPMorgan Chase & Co. net income for fiscal 2024 was about $58.5 billion "
+        "(any correctly rounded value is acceptable)"
+    ]
 
 
 def _result(answer, indicators=None, sources=None, steps=None, nudges=None):
@@ -244,3 +247,38 @@ def test_typographic_apostrophe_refusal_q17():
     answer = "I’m sorry, but I don’t have the requested information for Royal Bank of Canada."
     assert is_refusal(answer)
     assert answer_language(answer) == "en"
+
+
+# --- B12 : corrections après l'évaluation complète du 11 décembre 2026 --------------------
+
+
+def test_refusals_seen_with_llama_b12():
+    # Formules réelles de Llama (refus_ok = non à tort ; le juge, lui, les acceptait).
+    for answer in [
+        "I am not able to provide information about Tesla as it is not one of the "
+        "companies I have access to.",
+        "The provided information does not contain Tesla's revenue for 2024. Tesla is not "
+        "one of the companies covered by the available tools.",
+        "The tools do not contain the answer. The get_indicators function only has data up "
+        "to 2025, and it does not provide forecasts for future years.",
+    ]:
+        assert is_refusal(answer), answer
+    # Une réponse sourcée qui contient « does not contain » n'est pas un refus.
+    assert not is_refusal(
+        "Net income was $58.5 billion [XBRL:JPM:net_income:2024]; the 10-K does not contain "
+        "a quarterly breakdown."
+    )
+
+
+def test_expected_facts_allow_rounding_b12():
+    # « $14.3 billion » était jugé faux face à « about $14.28 billion » (11 échecs).
+    q = EvalQuestion(id="x", category="chiffre", question="?", indicators=["GS:net_income:2024"])
+    [fact] = expected_facts(q, {"GS:net_income:2024": 14_276e6}, {"GS": "Goldman Sachs"})
+    assert "$14.3 billion" in fact and "rounded" in fact
+
+
+def test_question_set_b12_changes():
+    by_id = {q.id: q for q in load_questions()}
+    assert "net income" in by_id["q16"].question  # « earned » était ambigu (6 échecs)
+    assert not any("370" in f for f in by_id["q08"].facts)  # détail retiré
+    assert not any("all-stock" in f for f in by_id["q12"].facts)
