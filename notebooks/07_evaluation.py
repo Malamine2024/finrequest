@@ -160,9 +160,12 @@ for q in QUESTIONS:
             {"question": q.id, "controle": f"texte {fc['ticker']} {fc['year']} « {fc['phrase']} »",
              "present": n > 0}
         )
-controles = pd.DataFrame(lignes)
-controles["present"] = controles["present"].map({True: "oui", False: "NON"})
-display(controles)
+if lignes:
+    controles = pd.DataFrame(lignes)
+    controles["present"] = controles["present"].map({True: "oui", False: "NON"})
+    display(controles)
+else:
+    print("Rien à vérifier pour ces questions (ni valeur gold ni fait attendu).")
 
 # COMMAND ----------
 
@@ -341,7 +344,12 @@ colonnes = ["modele", "question_id", "repetition", "fiable", "valeurs_ok", "mont
             "detail_montants", "detail_pourcentages", "refus_ok", "refus_a_tort", "langue_ok",
             "juge_exactitude", "juge_exactitude_explication", "juge_ancrage",
             "juge_ancrage_explication", "juge_erreur", "erreur", "reponse"]
-display(df.loc[~df["reussite"], [c for c in colonnes if c in df]])
+echecs = df.loc[~df["reussite"], [c for c in colonnes if c in df]]
+if echecs.empty:
+    # display() refuse un tableau vide (CANNOT_INFER_EMPTY_SCHEMA, B11.2).
+    print(f"Aucun échec sur {len(df)} réponse(s).")
+else:
+    display(echecs)
 
 # COMMAND ----------
 
