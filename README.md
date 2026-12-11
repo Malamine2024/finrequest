@@ -137,25 +137,63 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 
 ## Évaluation de l'agent (étape 5, notebook 07)
 
-**Jeu de questions** (`src/finrequest/data/eval_questions.yml`) : 21 questions en 7 catégories — chiffres (dont une en français), variations et leurs causes, risques, événements, comparaisons, hors périmètre (RBC, Tesla, 2030) et cas limites (une année avec chiffres mais sans texte 10-K, une question sans année). Les valeurs attendues ne sont pas écrites à la main : elles sont lues dans la table gold au moment de l'évaluation. Les faits attendus sur le texte sont vérifiés dans les passages indexés avant l'évaluation. Chaque question est posée trois fois à chaque modèle, pour mesurer la variabilité.
+### Résultats (évaluation finale du 11 décembre 2026)
 
-**Mesures calculées par le code** (`src/finrequest/evaluation.py`) : fiabilité des citations XBRL, valeurs gold attendues présentes dans la réponse, refus hors périmètre (et absence de refus à tort), langue, année précisée, et deux contrôles de ce que la vérification des citations ne voit pas : un montant suivi de `[S4]` doit figurer dans le passage S4 (tableaux « en millions » compris), et un pourcentage écrit à côté de deux valeurs XBRL citées doit correspondre à leur variation réelle.
+21 questions × 3 répétitions par modèle, soit 63 réponses chacun. Une réponse **réussit** si aucune mesure applicable n'échoue (règle `is_success`).
 
-**Juges MLflow** (`mlflow.genai.scorers`) : `Correctness` compare la réponse aux faits attendus ; un juge `Guidelines` « ancrage » vérifie que les affirmations suivies de `[S…]` sont appuyées par le texte de ces passages.
+| Catégorie | Questions | GPT-OSS 120B | Llama 3.3 70B |
+|---|---|---|---|
+| Chiffres (dont une en français) | 5 | 15/15 | 12/15 |
+| Variations et leurs causes | 3 | 8/9 | 3/9 |
+| Risques | 3 | 9/9 | 6/9 |
+| Événements | 2 | 4/6 | 5/6 |
+| Comparaisons | 3 | 9/9 | 9/9 |
+| Hors périmètre (RBC, Tesla, 2030) | 3 | 9/9 | 9/9 |
+| Cas limites (année sans texte 10-K, question sans année) | 2 | 6/6 | 6/6 |
+| **Total** | **21** | **60/63 (95 %)** | **50/63 (79 %)** |
+| Temps de réponse moyen (évaluation séquentielle) | | 7 s | 17 s |
 
-**Premier essai (B11.1).** Sur trois questions, les trois réponses étaient justes, mais trois mesures du code les signalaient à tort : un montant écrit à la française (« 6,3 milliards », désormais lu par la vérification des citations, aussi « 6,3 G$ »), une variation calculée par le modèle (« about $8.9 billion », écart entre deux valeurs XBRL reçues, qui n'est plus cherché dans les passages) et une apostrophe typographique (« don’t ») dans un refus. Les trois cas sont dans les tests.
+**GPT-OSS 120B est le modèle retenu.** Ses trois échecs : une citation XBRL du chiffre d'affaires total placée à côté des revenus hors intérêts et des charges ; un pourcentage attribué au mauvais passage ; et un cas limite, un total juste (6,0 G$) que le modèle a calculé en additionnant les ventes listées dans un passage, et qui n'y figure donc pas tel quel. Les 13 échecs de Llama sont tous de vraies erreurs :
 
-**Première évaluation complète (B12).** Sur 45 échecs, 29 venaient de l'évaluation elle-même, et non des modèles : le juge refusait des arrondis corrects (« $14.3 billion » face à « about $14.28 billion »), une question était ambiguë (« which earned more » compris comme primes acquises), certains faits attendus étaient des détails secondaires, et des formules de refus n'étaient pas reconnues. Corrections : faits chiffrés à trois chiffres significatifs avec tolérance d'arrondi explicite, question reformulée, faits réduits à l'essentiel, détection des refus élargie, et consigne au juge d'ancrage d'ignorer les chiffres cités `[XBRL:…]` (vérifiés par le code). Les vraies erreurs restent comptées : par exemple, Llama a écrit « 6,299 milliards de dollars » (mille fois trop) ; le code l'a détecté, le juge `Correctness` non. D'où le principe retenu : **les chiffres sont vérifiés par le code, le texte par les juges**.
+- **« 6,299 milliards de dollars »** pour un résultat net de 6,3 G$ (mille fois trop), à chaque répétition ;
+- **des citations XBRL inventées** : un chiffre lu dans un passage (la provision de Capital One), cité comme une valeur de la table gold, qui ne la contient pas ;
+- **des chiffres 2023 inventés** pour JPMorgan (charges « 87,5 G$ » au lieu de 87,2) et des montants attribués au mauvais passage ;
+- **un plafond d'actifs de Wells Fargo chiffré de mémoire** (« $1.7 trillion »), absent du passage cité ;
+- des réponses incomplètes (Bank of America, AIG).
 
-**Deuxième évaluation (B13).** Le juge `Correctness` refusait encore des arrondis corrects (« $9.3 billion » face à « about $9.27 billion »), malgré une tolérance écrite, et le juge d'ancrage comprenait à l'envers la consigne d'ignorer les citations `[XBRL:…]`. Le principe est donc appliqué jusqu'au bout : le juge d'exactitude ne reçoit plus que des faits en mots (« Chubb had higher net income than Travelers »), les valeurs gold étant vérifiées par le code seul, et le juge d'ancrage reçoit la réponse sans ses citations XBRL. Côté code, un montant répété n'est contrôlé qu'une fois, et une citation d'une année sans montant écrit est acceptée quand elle appuie un pourcentage de la même phrase (statut « variation » ; le pourcentage est vérifié à part).
+Détail : expérience MLflow `finrequest_evaluation` et table `finrequest_gold.agent_evaluation` (une ligne par réponse, avec la réponse complète et son contexte).
 
-**Troisième évaluation (B13.1).** GPT-OSS : 62 réponses réussies sur 63, le seul échec étant une citation placée après une phrase de conclusion (désormais rattachée à toute la ligne précédente). Le point de terminaison de Llama est devenu indisponible en cours d'évaluation (erreur 503) : le notebook réessaie maintenant deux fois après 30 secondes. La question q06 attendait la provision pour pertes de Capital One, absente de la table gold (le concept XBRL utilisé par l'entreprise n'est pas retenu dans `indicators.yml`) : elle devient une question sur le texte, et le notebook s'arrête désormais si une valeur gold attendue manque. Llama, lui, avait cité ce chiffre lu dans un passage comme une valeur XBRL : citation inventée, détectée.
+### Méthode
 
-**Version finale de la mesure (B14).** Revue des 21 questions à partir des échecs des quatre évaluations précédentes : les faits attendus ne gardent que l'essentiel et ce qui est sans ambiguïté dans les 10-K (pour Capital One, le chiffre 2023 diffère selon les tableaux : seul le niveau 2024 est exigé), et la détection des refus couvre toutes les formules observées (vérifiée sur les 102 réponses réelles enregistrées : aucun refus manqué, aucun refus à tort). La règle de réussite est dans le module (`is_success`, testée). Chaque réponse est enregistrée avec tout son contexte (outils, valeurs et passages reçus), ce qui permet de **renoter** une évaluation sans réinterroger les modèles quand seule la mesure change ; les questions sont traitées en parallèle (une évaluation complète prend environ 10 minutes au lieu de 30).
+**Jeu de questions** (`src/finrequest/data/eval_questions.yml`) : 21 questions en 7 catégories. Les valeurs chiffrées attendues ne sont pas écrites à la main : elles sont lues dans la table gold au moment de l'évaluation, et le notebook s'arrête si l'une d'elles manque. Les faits attendus sur le texte sont vérifiés dans les passages indexés avant l'évaluation.
 
-Une réponse **réussit** si aucune mesure applicable n'échoue. Résultats : expérience MLflow `finrequest_evaluation` (un run par modèle) et table `finrequest_gold.agent_evaluation` (une ligne par réponse).
+**Principe : les chiffres sont vérifiés par le code, le texte par les juges.**
 
-Limites : le contrôle des montants vérifie la présence du nombre dans le passage, pas son sens ; les juges sont eux-mêmes des LLM ; 21 questions donnent une tendance, pas une mesure statistiquement solide.
+- **Mesures du code** (`src/finrequest/evaluation.py`) : citations XBRL exactes (valeur reçue, arrondi correct), valeurs gold attendues présentes dans la réponse, montants suivis de `[S…]` présents dans le passage cité (tableaux « en millions » compris), pourcentages conformes à la variation réelle des deux valeurs citées, refus hors périmètre (et absence de refus à tort), langue, année précisée.
+- **Juges MLflow** : `Correctness` compare la réponse à des faits attendus **en mots** (« Chubb had higher net income than Travelers ») ; un juge `Guidelines` « ancrage » vérifie que les affirmations suivies de `[S…]` sont appuyées par ces passages. Il est affiché, mais n'entre pas dans la réussite.
+
+Les deux se complètent : le code a détecté les « 6,299 milliards » que le juge `Correctness` jugeait corrects ; les juges ont détecté des réponses incomplètes que le code ne peut pas voir.
+
+**Exécution** : questions traitées en parallèle (environ 10 minutes pour 126 réponses), nouvelles tentatives sur les indisponibilités passagères du service (503, 429). Chaque réponse est enregistrée avec tout son contexte (outils, valeurs et passages reçus) : le mode `renoter` recalcule les mesures sans réinterroger les modèles.
+
+### Comment la mesure a été mise au point
+
+Cinq évaluations complètes (B11 à B14). Après chacune, chaque échec a été relu : **seules les fausses alertes constatées sur des réponses justes ont été corrigées, les vraies erreurs sont restées comptées**. Les fausses alertes venaient :
+
+- **du juge** : il refusait des arrondis corrects (« $14.3 billion » face à « about $14.28 billion »), même avec une tolérance écrite, et comprenait de travers une consigne d'ignorer les citations XBRL. D'où le principe ci-dessus : le juge ne reçoit plus de chiffres, et la réponse lui est donnée sans ses citations XBRL ;
+- **de nos règles de code** : montants écrits à la française (« 6,3 milliards »), apostrophes typographiques (« don’t »), variations calculées par le modèle, montants répétés, citations groupées en fin de phrase ou après une conclusion. Chaque cas réel est devenu un test ;
+- **du jeu de questions** : une question ambiguë (« which earned more » compris comme primes acquises), des faits trop détaillés, une valeur attendue absente de la table gold, et un fait attendu faux de ma part (provision 2023 de Capital One, qui diffère selon les tableaux du 10-K).
+
+Résultat sur GPT-OSS : 75 % de réussite à la première évaluation, 95 % à la dernière, **sans aucun changement de l'agent** (ni consignes, ni outils, ni modèle) entre les deux : l'écart venait presque entièrement de la mesure.
+
+### Limites
+
+- 21 questions × 3 répétitions donnent une tendance, pas une mesure statistiquement solide.
+- Les juges sont eux-mêmes des LLM ; leurs verdicts n'ont pas été comparés à une relecture humaine systématique (accord humain-juge).
+- La qualité de la recherche (le bon passage est-il parmi les premiers résultats ?) n'est pas mesurée séparément.
+- Le contrôle des montants vérifie la présence du nombre dans le passage, pas son sens ; un total calculé par le modèle n'est pas reconnu.
+- Les faits attendus ont été écrits à la main et peuvent contenir des erreurs (un cas corrigé, q06).
+- Données : la table gold n'a pas la provision pour pertes de Capital One (concept XBRL non retenu dans `indicators.yml`).
 
 ## Prochaines étapes (phase A, suite)
 
