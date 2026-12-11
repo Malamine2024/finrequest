@@ -51,7 +51,13 @@ from finrequest.agent import (
 )
 from finrequest.citations import verify
 from finrequest.config import companies
-from finrequest.evaluation import SUMMARY_COLUMNS, expected_facts, load_questions, score
+from finrequest.evaluation import (
+    SUMMARY_COLUMNS,
+    expected_facts,
+    load_questions,
+    score,
+    without_xbrl,
+)
 
 LLAMA = "databricks-meta-llama-3-3-70b-instruct"
 dbutils.widgets.text("catalog", "workspace", "Catalogue")
@@ -171,9 +177,11 @@ else:
 
 # MAGIC %md
 # MAGIC ### Les juges
-# MAGIC `Correctness` compare la réponse aux faits attendus (ceux du jeu, plus une phrase par
-# MAGIC valeur gold). « Ancrage » ne juge que les réponses qui citent des passages : il reçoit
-# MAGIC le texte des passages cités.
+# MAGIC **Les chiffres sont vérifiés par le code, le texte par les juges.** `Correctness` compare
+# MAGIC la réponse aux faits attendus **en mots** (jamais de valeur chiffrée) ; une question
+# MAGIC purement chiffrée n'a pas de juge. « Ancrage » ne juge que les réponses qui citent des
+# MAGIC passages : il reçoit le texte des passages cités et la réponse sans ses citations
+# MAGIC `[XBRL:…]`.
 
 # COMMAND ----------
 
@@ -185,9 +193,6 @@ ancrage = Guidelines(
         "such as [S2] must be supported by the text of that passage, given in inputs.passages.",
         "A figure attributed to the wrong item (for example a gain presented as charge-offs, "
         "or one table line read as another) is not supported.",
-        # B12 : le juge pénalisait des chiffres cités [XBRL:…], absents des passages.
-        "Ignore figures followed by an [XBRL:...] label: they come from a structured "
-        "financial database, not from the passages, and are verified separately.",
     ],
 )
 
@@ -209,7 +214,9 @@ def juger(q, result, facts):
             f = ancrage(
                 inputs={"question": q.question,
                         "passages": {lb: s.get("text") for lb, s in cites.items()}},
-                outputs=result.answer,
+                # B13 : sans les citations [XBRL:…] (chiffres de la table gold, vérifiés par
+                # le code), que le juge prenait pour des affirmations non appuyées.
+                outputs=without_xbrl(result.answer),
             )
             out["juge_ancrage"] = str(f.value).lower() == "yes"
             out["juge_ancrage_explication"] = f.rationale or ""
@@ -232,7 +239,7 @@ for model in MODELES:
     with mlflow.start_run(run_name=f"{model.replace('databricks-', '')} {EVALUATION_ID}"):
         mlflow.log_params({"modele": model, "questions": len(QUESTIONS), "repetitions": REPETITIONS})
         for q in QUESTIONS:
-            facts = expected_facts(q, GOLD_VALUES, NAMES)
+            facts = expected_facts(q)
             for rep in range(1, REPETITIONS + 1):
                 row = {"evaluation_id": EVALUATION_ID, "modele": model.replace("databricks-", ""),
                        "question_id": q.id, "categorie": q.category, "repetition": rep,

@@ -163,7 +163,9 @@ def passage_amounts(
     Pour chaque phrase (ou ligne) qui cite [S…], chaque montant écrit doit être l'arrondi
     d'un nombre de l'un des passages cités dans cette phrase. Les montants égaux à une
     valeur XBRL reçue sont exclus (ils relèvent de ``citations.verify``), ainsi que les
-    écarts entre deux années d'un même indicateur reçu (``received_changes``).
+    écarts entre deux années d'un même indicateur reçu (``received_changes``) et les
+    montants déjà retrouvés plus haut dans la réponse (une répétition n'est contrôlée
+    qu'une fois, B13).
 
     Limite : on vérifie la présence du nombre, pas son sens (un 7,9 G$ présent dans le
     passage mais attribué au mauvais poste passe).
@@ -172,6 +174,7 @@ def passage_amounts(
     xbrl_values = [abs(v) for v in indicators.values() if v] + received_changes(indicators)
     checks: list[dict[str, Any]] = []
     seen: set[tuple[int, int]] = set()
+    verified: list[float] = []  # montants déjà retrouvés plus haut dans la réponse (B13)
     for m in BRACKET_RE.finditer(text):
         labels = [lb for lb in passage_labels(f"[{m.group(1)}]") if lb in sources]
         if not labels:
@@ -187,14 +190,13 @@ def passage_amounts(
         for n in _numbers(sentence):
             if any(s <= n.start < e for s, e in brackets):
                 continue  # un chiffre dans une étiquette ([S10]) n'est pas un montant
-            if any(compare(n, v) == "exact" for v in xbrl_values):
+            if any(compare(n, v) == "exact" for v in xbrl_values + verified):
                 continue
+            found = _in_passage(n, values)
+            if found:
+                verified.append(n.value)
             checks.append(
-                {
-                    "passages": cited,
-                    "written": sentence[n.start : n.end].strip(),
-                    "found": _in_passage(n, values),
-                }
+                {"passages": cited, "written": sentence[n.start : n.end].strip(), "found": found}
             )
     return checks
 
@@ -241,40 +243,28 @@ def percentage_checks(answer: str, indicators: dict[str, float | None]) -> list[
     return checks
 
 
-def format_value(value: float, indicator: str) -> str:
-    """Valeur gold en clair, pour les faits attendus du juge : « $58.5 billion »."""
-    sign = "-" if value < 0 else ""
-    v = abs(value)
-    if indicator.startswith("eps") or indicator == "dividends_per_share":
-        return f"{sign}${v:.2f}"
-    if indicator == "shares_outstanding":
-        return f"{v / 1e9:.2f} billion shares" if v >= 1e9 else f"{v / 1e6:.0f} million shares"
-    for unit, scale in (("trillion", 1e12), ("billion", 1e9), ("million", 1e6)):
-        if v >= scale:
-            # 3 chiffres significatifs, comme une réponse ordinaire (« $14.3 billion »).
-            return f"{sign}${v / scale:.3g} {unit}"
-    return f"{sign}${v:,.0f}"
+def expected_facts(q: EvalQuestion) -> list[str]:
+    """Faits attendus pour le juge ``Correctness`` : **texte seulement** (B13).
 
-
-def expected_facts(
-    q: EvalQuestion, gold_values: dict[str, float | None], names: dict[str, str]
-) -> list[str]:
-    """Faits attendus pour le juge : ceux du jeu, plus une phrase par valeur gold."""
+    Les valeurs gold ne lui sont plus envoyées : même avec une tolérance d'arrondi écrite,
+    il refusait « $9.3 billion » face à « about $9.27 billion ». Les chiffres sont vérifiés
+    par le code (``value_mentioned``) ; une question purement chiffrée n'a pas de juge.
+    """
     facts = list(q.facts)
-    for key in q.indicators:
-        value = gold_values.get(key)
-        if value is None:
-            continue
-        ticker, indicator, year = key.split(":")
-        label = indicator.replace("_", " ")
-        # B12 : avec « about $14.28 billion », le juge refusait « $14.3 billion ».
-        facts.append(
-            f"{names.get(ticker, ticker)} {label} for fiscal {year} was about "
-            f"{format_value(value, indicator)} (any correctly rounded value is acceptable)"
-        )
     if q.out_of_scope:
         facts.append("The response says that the requested data is not available")
     return facts
+
+
+def without_xbrl(answer: str) -> str:
+    """La réponse sans ses citations [XBRL:…], pour le juge d'ancrage (B13).
+
+    Ces chiffres viennent de la table gold et sont vérifiés par le code ; le juge, qui ne
+    voit que les passages, les prenait pour des affirmations non appuyées.
+    """
+    text = normalize_brackets(answer)
+    text = re.sub(r"\s*\[[^\]]*XBRL:[^\]]*\]", "", text)
+    return re.sub(r"[ \t]{2,}", " ", text)
 
 
 def score(

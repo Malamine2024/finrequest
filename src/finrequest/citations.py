@@ -37,6 +37,8 @@ FRENCH_AMOUNT_RE = re.compile(
 )
 FRENCH_UNITS = {"milliard": "billion", "g$": "billion", "md$": "billion",
                 "million": "million", "m$": "million"}  # fmt: skip
+# Un pourcentage dans la phrase d'une citation sans montant (B13 : citation de variation).
+PERCENT_IN_SENTENCE_RE = re.compile(r"\d+(?:\.\d+)?\s?(?:%|percent\b)", re.IGNORECASE)
 OPERATOR_RE = re.compile(r"^\s*[-+−–*/×]\s*$")
 BRACKET_RE = re.compile(r"\[([^\[\]]{1,200})\]")
 LABEL_RANGE_RE = re.compile(r"S(\d+)\s*[-–]\s*S?(\d+)")
@@ -243,7 +245,7 @@ class Verification:
 
     @property
     def xbrl_problems(self) -> list[dict[str, Any]]:
-        return [c for c in self.xbrl if c["status"] != "exact"]
+        return [c for c in self.xbrl if c["status"] not in ("exact", "variation")]
 
     @property
     def calculations(self) -> int:
@@ -255,7 +257,7 @@ class Verification:
         return (
             not self.unknown_labels
             and self.plain_xbrl == 0
-            and all(c["status"] in ("exact", "approx") for c in self.xbrl)
+            and all(c["status"] in ("exact", "approx", "variation") for c in self.xbrl)
         )
 
     def summary(self) -> str:
@@ -295,6 +297,7 @@ def verify(
     v.cited = passage_labels(answer)
     v.unknown_labels = [lb for lb in v.cited if lb not in sources]
     used: set[int] = set()  # montants déjà rattachés à une citation
+    places: list[tuple[int, str, str, int, int, int]] = []  # pour les citations de variation
     brackets = [m for m in BRACKET_RE.finditer(answer) if XBRL_RE.search(m.group(1))]
     spans = [(m.start(), m.end()) for m in brackets]
     for m in BRACKET_RE.finditer(answer):
@@ -334,4 +337,32 @@ def verify(
                     f"écrit {answer[written.start : written.end].strip()}, valeur {actual:,.0f}"
                 )
             v.xbrl.append({"citation": citation, "status": status, "detail": detail})
+            places.append((len(v.xbrl) - 1, ticker, indicator, year, m.start(), m.end()))
+    _accept_variation_citations(answer, v, places)
     return v
+
+
+def _accept_variation_citations(
+    answer: str, v: Verification, places: list[tuple[int, str, str, int, int, int]]
+) -> None:
+    """Citation d'une année sans montant écrit, qui sert à un pourcentage (B13).
+
+    « …increased to $92.6 billion in 2024, a 4 % rise over 2023 [XBRL:…:2024]
+    [XBRL:…:2023] » : la citation 2023 appuie le pourcentage, pas un montant. Elle est
+    acceptée (statut « variation ») si la même phrase cite une autre année du même
+    indicateur avec un montant exact, et contient un pourcentage. La justesse du
+    pourcentage est contrôlée à part (``evaluation.percentage_checks``).
+    """
+    for i, ticker, indicator, year, start, end in places:
+        if v.xbrl[i]["status"] != "no_number":
+            continue
+        bounds = sentence_bounds(answer, start, end)
+        if not PERCENT_IN_SENTENCE_RE.search(answer[bounds[0] : bounds[1]]):
+            continue
+        if any(
+            v.xbrl[j]["status"] == "exact" and (t, ind) == (ticker, indicator) and y != year
+            and sentence_bounds(answer, s, e) == bounds
+            for j, t, ind, y, s, e in places
+        ):  # fmt: skip
+            v.xbrl[i]["status"] = "variation"
+            v.xbrl[i]["detail"] = "citation d'une variation (pourcentage vérifié à part)"

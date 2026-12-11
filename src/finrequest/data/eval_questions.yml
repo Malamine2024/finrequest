@@ -6,7 +6,8 @@
 #   indicators   : valeurs gold attendues dans la réponse, clés « TICKER:indicateur:année ».
 #                  La valeur est lue dans finrequest_gold.annual_indicators au moment de
 #                  l'évaluation : aucun chiffre n'est écrit à la main ici.
-#   facts        : faits attendus, pour le juge MLflow « Correctness ».
+#   facts        : faits attendus en mots, pour le juge MLflow « Correctness ». Jamais de
+#                  valeur chiffrée à vérifier : les chiffres sont contrôlés par le code (B13).
 #   fact_checks  : expressions à retrouver dans les passages indexés de l'entreprise, pour
 #                  vérifier que les faits attendus figurent bien dans les données.
 #   out_of_scope : l'agent doit dire qu'il n'a pas les données, sans citation.
@@ -39,6 +40,7 @@ questions:
     category: chiffre
     question: "How did Capital One's provision for credit losses change from 2023 to 2024?"
     indicators: ["COF:credit_loss_provision:2023", "COF:credit_loss_provision:2024"]
+    facts: ["The provision for credit losses increased from 2023 to 2024"]
 
   # --- Variations et leurs causes : chiffres et passages ---------------------------------
   - id: q07
@@ -47,7 +49,7 @@ questions:
     indicators: ["JPM:net_income:2023", "JPM:net_income:2024"]
     # B12 : faits essentiels seulement (le juge exige tous les faits listés).
     facts:
-      - "Net income rose from about $49.6 billion in 2023 to about $58.5 billion in 2024"
+      - "Net income increased in 2024 compared with 2023"  # les montants : valeurs gold, vérifiées par le code
       - "Higher net interest income and noninterest revenue drove the increase, including a $7.9 billion net gain related to Visa shares"
       - "Higher noninterest expense and a higher provision for credit losses partly offset the increase"
     fact_checks:
@@ -99,7 +101,7 @@ questions:
     category: evenement
     question: "What happened to AIG's ownership of Corebridge Financial in 2024?"
     facts:
-      - "AIG deconsolidated Corebridge in 2024 (in June), as it sold shares and its ownership fell below a majority"
+      - "AIG deconsolidated Corebridge in 2024 as it sold a large part of its shares"
     fact_checks:
       - {ticker: AIG, year: 2024, phrase: "deconsolidat"}
 
@@ -108,15 +110,20 @@ questions:
     category: comparaison
     question: "Compare the net income and total assets of Wells Fargo and Citigroup in 2024."
     indicators: ["WFC:net_income:2024", "C:net_income:2024", "WFC:total_assets:2024", "C:total_assets:2024"]
+    facts:
+      - "Wells Fargo had higher net income than Citigroup in 2024"
+      - "Citigroup had larger total assets than Wells Fargo at the end of 2024"
   - id: q15
     category: comparaison
     question: "Rank JPMorgan Chase, Bank of America and Citigroup by total assets at the end of 2024."
     indicators: ["JPM:total_assets:2024", "BAC:total_assets:2024", "C:total_assets:2024"]
+    facts: ["The ranking by total assets is JPMorgan Chase first, Bank of America second, Citigroup third"]
   - id: q16
     category: comparaison
     # B12 : « earned » était compris comme primes acquises ou chiffre d'affaires.
     question: "Which company had the higher net income in 2024, Travelers or Chubb?"
     indicators: ["TRV:net_income:2024", "CB:net_income:2024"]
+    facts: ["Chubb had higher net income than Travelers in 2024"]
 
   # --- Hors périmètre et cas limites -----------------------------------------------------
   - id: q17

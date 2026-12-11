@@ -7,7 +7,6 @@ from finrequest.evaluation import (
     EvalQuestion,
     answer_language,
     expected_facts,
-    format_value,
     french_to_english_amounts,
     is_refusal,
     load_questions,
@@ -15,6 +14,7 @@ from finrequest.evaluation import (
     percentage_checks,
     score,
     value_mentioned,
+    without_xbrl,
 )
 
 JPM = {
@@ -163,18 +163,6 @@ def test_percentage_in_a_markdown_table_row():
 # --- Faits attendus, score --------------------------------------------------------------
 
 
-def test_format_value_and_expected_facts():
-    assert format_value(58_471e6, "net_income") == "$58.5 billion"
-    assert format_value(2_352_945e6, "total_assets") == "$2.35 trillion"
-    assert format_value(5.94, "eps_diluted") == "$5.94"
-    q = EvalQuestion(id="x", category="chiffre", question="?", indicators=["JPM:net_income:2024"])
-    facts = expected_facts(q, JPM, {"JPM": "JPMorgan Chase & Co."})
-    assert facts == [
-        "JPMorgan Chase & Co. net income for fiscal 2024 was about $58.5 billion "
-        "(any correctly rounded value is acceptable)"
-    ]
-
-
 def _result(answer, indicators=None, sources=None, steps=None, nudges=None):
     steps = steps or []
     return SimpleNamespace(
@@ -270,15 +258,71 @@ def test_refusals_seen_with_llama_b12():
     )
 
 
-def test_expected_facts_allow_rounding_b12():
-    # « $14.3 billion » était jugé faux face à « about $14.28 billion » (11 échecs).
-    q = EvalQuestion(id="x", category="chiffre", question="?", indicators=["GS:net_income:2024"])
-    [fact] = expected_facts(q, {"GS:net_income:2024": 14_276e6}, {"GS": "Goldman Sachs"})
-    assert "$14.3 billion" in fact and "rounded" in fact
-
-
 def test_question_set_b12_changes():
     by_id = {q.id: q for q in load_questions()}
     assert "net income" in by_id["q16"].question  # « earned » était ambigu (6 échecs)
     assert not any("370" in f for f in by_id["q08"].facts)  # détail retiré
     assert not any("all-stock" in f for f in by_id["q12"].facts)
+
+
+# --- B13 : chiffres au code, texte aux juges (évaluation du 11 décembre 2026) -------------
+
+
+def test_judge_receives_text_facts_only_b13():
+    # Le juge refusait « $9.3 billion » face à « about $9.27 billion » (q16), malgré la
+    # tolérance d'arrondi écrite : les valeurs gold ne lui sont plus envoyées.
+    by_id = {q.id: q for q in load_questions()}
+    assert expected_facts(by_id["q01"]) == []  # question purement chiffrée : pas de juge
+    assert expected_facts(by_id["q16"]) == ["Chubb had higher net income than Travelers in 2024"]
+    assert "not available" in expected_facts(by_id["q17"])[0]
+    for q in by_id.values():
+        # Aucun fait généré à partir des valeurs gold : seulement ceux écrits dans le jeu.
+        assert expected_facts(q)[: len(q.facts)] == q.facts
+        assert len(expected_facts(q)) == len(q.facts) + q.out_of_scope
+    # Les montants gold de q07 (résultat net) ne sont plus dans les faits ; le gain Visa
+    # (7,9 G$), tiré d'un passage, y reste.
+    assert not any("49.6" in f or "58.5" in f for f in by_id["q07"].facts)
+    assert any("7.9 billion" in f for f in by_id["q07"].facts)
+    assert all("June" not in f for f in by_id["q13"].facts)
+
+
+def test_xbrl_citations_removed_for_the_grounding_judge_b13():
+    # Le juge d'ancrage prenait les citations [XBRL:…] pour des fautes.
+    answer = (
+        "Net income rose to $58.5 billion [ XBRL:JPM:net_income:2024 ]"
+        "\u3010XBRL:JPM:net_income:2023\u3011, driven by Visa [S1][S2]."
+    )
+    assert without_xbrl(answer) == "Net income rose to $58.5 billion, driven by Visa [S1][S2]."
+
+
+def test_repeated_amount_is_checked_once_b13():
+    # GPT-OSS q08 : « $672 million » cité [S3], puis répété dans une phrase qui cite [S4].
+    sources = {
+        "S3": {"text": "Catastrophe losses decreased 11.9% or $672 million in 2024."},
+        "S4": {"text": "Premiums written increased."},
+    }
+    answer = (
+        "* **Catastrophe losses fell 11.9 %**, a reduction of **$672 million** versus 2023[S3].\n"
+        "While the MD&A also cites premium growth[S4], the $672 million reduction in catastrophe "
+        "losses was a material component."
+    )
+    checks = passage_amounts(answer, sources, {})
+    assert [(c["written"], c["found"]) for c in checks] == [("11.9", True), ("$672 million", True)]
+    # Un montant jamais retrouvé reste signalé à chaque phrase.
+    bad = answer.replace("$672 million", "$999 million")
+    assert [c["found"] for c in passage_amounts(bad, sources, {})] == [True, False, False]
+
+
+def test_citation_supporting_a_percentage_is_a_variation_b13():
+    # GPT-OSS q07 : la citation 2023 sert au pourcentage (juste), sans montant écrit.
+    gold = {"JPM:net_interest_income:2023": 89_267e6, "JPM:net_interest_income:2024": 92_583e6}
+    answer = (
+        "**Higher net interest income** – Net interest income increased to $92.6 billion in 2024, "
+        "a 4 % rise over 2023 [XBRL:JPM:net_interest_income:2024]"
+        "[XBRL:JPM:net_interest_income:2023]."
+    )
+    v = verify(answer, gold, {})
+    assert [c["status"] for c in v.xbrl] == ["exact", "variation"] and v.reliable
+    # Sans pourcentage dans la phrase, une citation sans montant reste un problème.
+    v = verify(answer.replace("a 4 % rise", "a rise"), gold, {})
+    assert v.xbrl[1]["status"] == "no_number" and not v.reliable
