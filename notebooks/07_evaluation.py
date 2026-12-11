@@ -309,9 +309,9 @@ def taux(g):
 
 
 print("Par modèle (refus_a_tort : plus bas = mieux ; les autres : plus haut = mieux)")
-display(df.groupby("modele").apply(taux).reset_index())
+display(df.groupby("modele").apply(taux, include_groups=False).reset_index())
 print("Par modèle et par catégorie")
-display(df.groupby(["modele", "categorie"]).apply(taux).reset_index())
+display(df.groupby(["modele", "categorie"]).apply(taux, include_groups=False).reset_index())
 
 # COMMAND ----------
 

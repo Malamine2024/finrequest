@@ -201,3 +201,46 @@ def test_score_for_an_out_of_scope_question():
     r = _result("I'm sorry, but I don't have the requested information for Royal Bank of Canada.")
     s = score(q, r, verify(r.answer, {}, {}), {})
     assert s["refus_ok"] is True and s["valeurs_ok"] is None and s["refus_a_tort"] is None
+
+
+# --- B11.1 : fausses alertes du premier essai (10 décembre 2026) -------------------------
+
+USB = {"USB:net_income:2024": 6_299e6}  # valeur d'exemple, cohérente avec le juge (≈ 6,30 G$)
+
+
+def test_french_answer_is_reliable_q05():
+    # Réponse réelle de GPT-OSS : « fiable = non » à tort (montant écrit à la française).
+    answer = (
+        "Le résultat net de U.S. Bancorp pour l’exercice 2024 s’élève à 6,3 milliards "
+        "de dollars [ XBRL:USB:net_income:2024 ]."
+    )
+    assert verify(answer, USB, {}).reliable
+    q = EvalQuestion(
+        id="q05",
+        category="chiffre",
+        question="?",
+        language="fr",
+        indicators=["USB:net_income:2024"],
+    )
+    s = score(q, _result(answer, indicators=USB), verify(answer, USB, {}), USB)
+    assert s["fiable"] and s["valeurs_ok"] and s["langue_ok"]
+
+
+def test_computed_change_is_not_searched_in_passages_q07():
+    # Réponse réelle : « about $8.9 billion » = 58,5 − 49,6, calculé par le modèle.
+    answer = (
+        "the combined rise in net interest income and non-interest revenue more than offset "
+        "those cost pressures, delivering the $8.9 billion lift in net income [S6][S7]."
+    )
+    sources = {"S6": {"text": "Net income was $58.5 billion."}, "S7": {"text": "no figures"}}
+    assert passage_amounts(answer, sources, JPM) == []
+    # Un montant qui n'est ni une valeur reçue ni un écart entre deux années reste contrôlé.
+    other = answer.replace("$8.9 billion", "$8.7 billion")
+    assert [c["found"] for c in passage_amounts(other, sources, JPM)] == [False]
+
+
+def test_typographic_apostrophe_refusal_q17():
+    # Réponse réelle : « don’t » avec l’apostrophe typographique (refus_ok = non à tort).
+    answer = "I’m sorry, but I don’t have the requested information for Royal Bank of Canada."
+    assert is_refusal(answer)
+    assert answer_language(answer) == "en"

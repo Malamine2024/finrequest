@@ -30,6 +30,13 @@ BRACKETS = str.maketrans({"【": "[", "】": "]", "［": "[", "］": "]"})
 LEFTOVER_RE = re.compile(r"[\s*\-•.,;:]+")
 # Un montant négatif écrit en valeur absolue : « a loss of $0.19 billion », « -$188 million ».
 LOSS_WORDS_RE = re.compile(r"\b(loss|losses|deficit|negative)\b", re.IGNORECASE)
+# Montants à la française (B11.1) : « 6,3 milliards », « 6,3 G$ » → « 6.3 billion ».
+# Une ou deux décimales seulement : « 1,234 million » reste un séparateur de milliers anglais.
+FRENCH_AMOUNT_RE = re.compile(
+    r"(\d+),(\d{1,2})\s*(milliards?|millions?|G\$|Md\s?\$|M\$)(?![\w$])", re.IGNORECASE
+)
+FRENCH_UNITS = {"milliard": "billion", "g$": "billion", "md$": "billion",
+                "million": "million", "m$": "million"}  # fmt: skip
 OPERATOR_RE = re.compile(r"^\s*[-+−–*/×]\s*$")
 BRACKET_RE = re.compile(r"\[([^\[\]]{1,200})\]")
 LABEL_RANGE_RE = re.compile(r"S(\d+)\s*[-–]\s*S?(\d+)")
@@ -50,6 +57,18 @@ SCALES = {
 }  # fmt: skip
 WINDOW = 80  # caractères examinés autour d'une citation XBRL pour y trouver le chiffre
 APPROX = 0.01  # écart relatif toléré pour un chiffre « approché » (arrondi maladroit)
+
+
+def french_to_english_amounts(text: str) -> str:
+    """« 6,3 milliards de dollars » → « 6.3 billion de dollars » (le milliard français est le
+    billion anglais). Sans cela, « 6,3 » était lu comme deux nombres (B11.1, question q05)."""
+
+    def repl(m: re.Match) -> str:
+        unit = re.sub(r"\s", "", m.group(3).lower())
+        unit = unit if unit.endswith("$") else unit.rstrip("s")
+        return f"{m.group(1)}.{m.group(2)} {FRENCH_UNITS[unit]}"
+
+    return FRENCH_AMOUNT_RE.sub(repl, text)
 
 
 def normalize_brackets(text: str) -> str:
@@ -271,7 +290,7 @@ def verify(
     ``indicators`` : valeurs reçues de get_indicators, clé « JPM:net_income:2024 » ;
     ``sources`` : passages reçus de search_filings, clé = étiquette (« S1 »…).
     """
-    answer = normalize_brackets(answer)
+    answer = french_to_english_amounts(normalize_brackets(answer))
     v = Verification(passages_received=len(sources))
     v.cited = passage_labels(answer)
     v.unknown_labels = [lb for lb in v.cited if lb not in sources]

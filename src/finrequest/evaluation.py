@@ -33,6 +33,7 @@ from finrequest.citations import (
     Verification,
     _numbers,
     compare,
+    french_to_english_amounts,
     indicator_key,
     normalize_brackets,
     passage_labels,
@@ -49,17 +50,14 @@ UNIT = {"trillion": 1e12, "billion": 1e9, "million": 1e6, "thousand": 1e3}
 # Les tableaux des 10-K sont souvent « en millions » ou « en milliers ».
 TABLE_SCALES = (1.0, 1e3, 1e6, 1e9)
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|percent\b)", re.IGNORECASE)
-# « 6,3 milliards » → « 6.3 billion » : forme lue par les contrôles de montants.
-FRENCH_AMOUNT_RE = re.compile(
-    r"(\d+),(\d{1,2})\s*(milliards?|millions?|billions?)\b", re.IGNORECASE
-)
-FRENCH_UNITS = {"milliard": "billion", "million": "million", "billion": "trillion"}
 REFUSAL_RE = re.compile(
     r"not covered|not available|(?:don't|do not|doesn't|does not) have|no data|"
     r"not (?:in|part of) (?:the|my|our)|unable to|cannot (?:provide|answer|find)|"
     r"isn't covered|outside|n'est pas couvert|pas de donn|aucune donn|ne dispose pas",
     re.IGNORECASE,
 )
+# Apostrophe typographique (« don’t ») → apostrophe droite, avant les recherches de mots.
+APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
 YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
 FRENCH_WORDS = {"le", "la", "les", "de", "des", "du", "est", "été", "et", "un", "une", "en"}
 ENGLISH_WORDS = {"the", "of", "and", "was", "is", "in", "a", "an", "for", "with"}
@@ -92,16 +90,6 @@ def load_questions(directory: Path | None = None) -> list[EvalQuestion]:
     return questions
 
 
-def french_to_english_amounts(text: str) -> str:
-    """« 6,3 milliards » → « 6.3 billion » (le milliard français est le billion anglais)."""
-
-    def repl(m: re.Match) -> str:
-        unit = m.group(3).lower().rstrip("s")
-        return f"{m.group(1)}.{m.group(2)} {FRENCH_UNITS[unit]}"
-
-    return FRENCH_AMOUNT_RE.sub(repl, text)
-
-
 def value_mentioned(answer: str, value: float) -> bool:
     """La valeur figure-t-elle dans la réponse, correctement arrondie (à 1 % près) ?
 
@@ -113,14 +101,14 @@ def value_mentioned(answer: str, value: float) -> bool:
 
 def is_refusal(answer: str) -> bool:
     """Réponse de refus : formule de refus, et aucune citation (ni XBRL ni passage)."""
-    text = normalize_brackets(answer)
+    text = normalize_brackets(answer).translate(APOSTROPHES)
     cites = any(XBRL_RE.search(m.group(1)) for m in BRACKET_RE.finditer(text))
     return bool(REFUSAL_RE.search(text)) and not cites and not passage_labels(text)
 
 
 def answer_language(answer: str) -> str:
     """« fr » ou « en », d'après les mots les plus courants de chaque langue."""
-    words = re.findall(r"[a-zàâçéèêëîïôûùüÿœ']+", answer.lower())
+    words = re.findall(r"[a-zàâçéèêëîïôûùüÿœ']+", answer.translate(APOSTROPHES).lower())
     fr = sum(w in FRENCH_WORDS for w in words)
     en = sum(w in ENGLISH_WORDS for w in words)
     return "fr" if fr > en else "en"
@@ -146,6 +134,26 @@ def _in_passage(written: Number, passage_values: list[float]) -> bool:
     return False
 
 
+def received_changes(indicators: dict[str, float | None]) -> list[float]:
+    """Écarts entre deux années d'un même indicateur reçu (B11.1).
+
+    Le modèle calcule souvent une variation (« an increase of about $8.9 billion » =
+    58 471 − 49 552 M$). Ce montant n'est dans aucun passage : il ne doit pas y être cherché.
+    """
+    series: dict[tuple[str, str], list[float]] = {}
+    for key, value in indicators.items():
+        ticker, indicator, _year = key.split(":")
+        if value is not None:
+            series.setdefault((ticker, indicator), []).append(value)
+    return [
+        abs(a - b)
+        for values in series.values()
+        for i, a in enumerate(values)
+        for b in values[i + 1 :]
+        if a != b
+    ]
+
+
 def passage_amounts(
     answer: str, sources: dict[str, dict[str, Any]], indicators: dict[str, float | None]
 ) -> list[dict[str, Any]]:
@@ -153,13 +161,14 @@ def passage_amounts(
 
     Pour chaque phrase (ou ligne) qui cite [S…], chaque montant écrit doit être l'arrondi
     d'un nombre de l'un des passages cités dans cette phrase. Les montants égaux à une
-    valeur XBRL reçue sont exclus : ils relèvent de ``citations.verify``.
+    valeur XBRL reçue sont exclus (ils relèvent de ``citations.verify``), ainsi que les
+    écarts entre deux années d'un même indicateur reçu (``received_changes``).
 
     Limite : on vérifie la présence du nombre, pas son sens (un 7,9 G$ présent dans le
     passage mais attribué au mauvais poste passe).
     """
     text = french_to_english_amounts(normalize_brackets(answer))
-    xbrl_values = [abs(v) for v in indicators.values() if v]
+    xbrl_values = [abs(v) for v in indicators.values() if v] + received_changes(indicators)
     checks: list[dict[str, Any]] = []
     seen: set[tuple[int, int]] = set()
     for m in BRACKET_RE.finditer(text):

@@ -143,6 +143,8 @@ Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databr
 
 **Juges MLflow** (`mlflow.genai.scorers`) : `Correctness` compare la réponse aux faits attendus ; un juge `Guidelines` « ancrage » vérifie que les affirmations suivies de `[S…]` sont appuyées par le texte de ces passages.
 
+**Premier essai (B11.1).** Sur trois questions, les trois réponses étaient justes, mais trois mesures du code les signalaient à tort : un montant écrit à la française (« 6,3 milliards », désormais lu par la vérification des citations, aussi « 6,3 G$ »), une variation calculée par le modèle (« about $8.9 billion », écart entre deux valeurs XBRL reçues, qui n'est plus cherché dans les passages) et une apostrophe typographique (« don’t ») dans un refus. Les trois cas sont dans les tests.
+
 Une réponse **réussit** si aucune mesure applicable n'échoue. Résultats : expérience MLflow `finrequest_evaluation` (un run par modèle) et table `finrequest_gold.agent_evaluation` (une ligne par réponse).
 
 Limites : le contrôle des montants vérifie la présence du nombre dans le passage, pas son sens ; les juges sont eux-mêmes des LLM ; 21 questions donnent une tendance, pas une mesure statistiquement solide.
