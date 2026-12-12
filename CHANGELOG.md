@@ -4,6 +4,11 @@ Les versions les plus récentes sont en haut. Chaque entrée donne la date, le b
 
 Les commits de la phase B ne portent un numéro (B8, B9…) qu'à partir de l'agent ; les étapes précédentes sont désignées par leur nom.
 
+## M2 : README à jour, dossier `config/` supprimé (12 décembre 2026)
+
+- README : introduction qui décrit le projet tel qu'il est, badge CI, résumé « En bref » (données, texte, agent, tests), tableau d'état de la phase B, schéma de la phase B, structure complétée (`citations.py`, `evaluation.py`, scripts), démarrage de la phase B (notebooks 04 à 07), prochaines étapes selon la feuille de route.
+- Suppression du dossier `config/` à la racine : ancienne copie de `companies.yml` et `indicators.yml`, différente des fichiers réellement utilisés (`src/finrequest/data/`) et lue par aucun code.
+
 ## M1 : maintenance (12 décembre 2026)
 
 Petites corrections, sans changement du code du paquet ni des tests (140 tests).

@@ -1,18 +1,28 @@
 # FinRequest
 
-Plateforme de données financières pour FinRAG : les indicateurs extraits des rapports annuels par un LLM sont comparés aux valeurs officielles XBRL de la SEC, ce qui mesure l'exactitude de l'extraction sur des milliers de valeurs.
+[![CI](https://github.com/Malamine2024/finrequest/actions/workflows/ci.yml/badge.svg)](https://github.com/Malamine2024/finrequest/actions/workflows/ci.yml)
+
+Plateforme de données financières sur Databricks, prolongement de mon projet FinRAG. Elle rassemble les chiffres officiels (XBRL) que 30 banques et assureurs américains déclarent à la SEC, dans une architecture médaillon bronze / silver / gold. Un agent LLM répond ensuite aux questions sur ces entreprises en combinant ces chiffres et le texte de leurs rapports annuels 10-K, et chaque citation de sa réponse est vérifiée par le code.
+
+**En bref**
+
+- **Données** : 30 entreprises, 16 indicateurs, exercices 2006 à 2025, 7 088 valeurs annuelles dans la couche gold ; identité comptable respectée à 1 % près pour environ 97 % des exercices.
+- **Texte** : 90 rapports 10-K (2023 à 2025), découpés en 21 659 passages indexés pour la recherche hybride (sens et mots-clés).
+- **Agent** : GPT-OSS 120B réussit **60 réponses sur 63 (95 %)** à l'évaluation, contre 50 sur 63 (79 %) pour Llama 3.3 70B ; chiffres vérifiés par le code, texte par des juges LLM ([détail](#évaluation-de-lagent-étape-5-notebook-07)).
+- **Qualité du code** : 140 tests pytest et l'analyse ruff, lancés par GitHub Actions à chaque push ; historique des versions dans [`CHANGELOG.md`](CHANGELOG.md).
 
 | Couche | Outil | État |
 |---|---|---|
 | Ingestion | Databricks (puis Azure Data Factory) | ✅ phase A |
 | Bronze → silver | Databricks, Delta Lake, Unity Catalog | ✅ phase A |
 | Gold : indicateurs annuels | Databricks | ✅ phase A |
-| Texte des 10-K : passages par section | Databricks | ✅ phase B, étapes 1-2 |
+| Texte des 10-K : passages par section | Databricks | ✅ phase B |
+| Recherche dans les 10-K (RAG) | Databricks Vector Search | ✅ phase B |
+| Agent et évaluation | LLM servis par Databricks, MLflow | ✅ phase B |
 | Comparaison PDF / XBRL | Databricks, LLM de FinRAG | à venir |
-| RAG et évaluation | Databricks Vector Search, MLflow | à venir |
 | Entrepôt | Snowflake + dbt | à venir |
 | Tableau de bord | Power BI | à venir |
-| Automatisation | Databricks Asset Bundles, GitHub Actions, Terraform | ✅ job en code et CI ; Terraform à venir |
+| Automatisation | Databricks Asset Bundles, GitHub Actions, Terraform | ✅ job en code (phase A) et CI ; Terraform à venir |
 
 ## Architecture médaillon
 
@@ -31,6 +41,25 @@ SEC EDGAR (API companyfacts)
 <catalogue>.finrequest_gold.indicator_coverage  (part des exercices qui ont chaque indicateur)
 <catalogue>.finrequest_gold.balance_sheet_check (actif = passif + capitaux propres, à 1 % près)
 <catalogue>.finrequest_gold.plausibility_flags  (variations invraisemblables, changements de concept)
+```
+
+Phase B, le texte des rapports annuels :
+
+```
+SEC EDGAR (rapports 10-K et annexes EX-13)
+   │  scripts/ingest_filings_local.py  — téléchargement depuis votre ordinateur
+   ▼
+/Volumes/<catalogue>/finrequest_bronze/raw/filings/cik=…/accession=…/  (HTML tel que reçu)
+   │  04_silver_filing_chunks  — texte, sections (Item 1, 1A, 7…), passages d'environ 4 000 caractères
+   ▼
+<catalogue>.finrequest_silver.filing_chunks     (une ligne par passage)
+   │  05_gold_vector_index     — embeddings databricks-gte-large-en, index Delta Sync
+   ▼
+<catalogue>.finrequest_gold.filing_chunks_index (point de terminaison Vector Search finrequest-vs)
+   │  06_agent                 — LLM + outils get_indicators (gold) et search_filings (index)
+   │  07_evaluation            — 21 questions, mesures du code et juges MLflow
+   ▼
+<catalogue>.finrequest_gold.agent_evaluation    (une ligne par réponse, avec son contexte)
 ```
 
 **Déduplication.** Un même chiffre est redéclaré d'un dépôt à l'autre (l'actif 2022 réapparaît dans le 10-K 2023 comme comparatif). La couche silver garde la déclaration la plus récente de chaque période, ce qui intègre les retraitements.
@@ -52,9 +81,12 @@ src/finrequest/
   filings.py   téléchargement des rapports 10-K (texte) et de leur annexe EX-13
   sections.py  texte des 10-K : extraction, sections (Item 1, 1A, 7…), passages
   agent.py     agent : LLM + outils (indicateurs gold, recherche dans les 10-K)
-notebooks/     notebooks Databricks (format source .py)
-databricks.yml job du pipeline décrit en code (Databricks Asset Bundle)
-scripts/       ingestion depuis votre ordinateur (solution de repli)
+  citations.py vérification des citations de l'agent ([XBRL:…] et [S…])
+  evaluation.py mesures de l'évaluation (questions dans data/eval_questions.yml)
+notebooks/     notebooks Databricks (format source .py), 00 à 07
+databricks.yml job du pipeline décrit en code (Databricks Asset Bundle, phase A)
+scripts/       téléchargement depuis votre ordinateur : chiffres XBRL (ingest_local.py)
+               et rapports 10-K (ingest_filings_local.py)
 tests/         tests pytest, lancés par GitHub Actions à chaque push
 CHANGELOG.md   historique des mises à jour (phase A, phase B, maintenance)
 ```
@@ -101,6 +133,26 @@ databricks bundle run finrequest_xbrl_pipeline -t dev
 ```
 
 Si l'ingestion se fait depuis votre ordinateur, ajoutez `--var="ingest_on_databricks=false"` : le job saute alors l'étape bronze et traite les fichiers téléversés.
+
+Le job couvre la phase A (notebooks 00 à 03). Les notebooks 04 à 07 de la phase B se lancent pour l'instant à la main.
+
+### 5. Phase B : RAG, agent et évaluation
+
+Prérequis : la phase A (table `finrequest_gold.annual_indicators`).
+
+1. Téléchargez les rapports 10-K depuis votre ordinateur (le calcul serverless n'a pas accès à sec.gov), puis envoyez-les dans le volume :
+
+   ```bash
+   python scripts/ingest_filings_local.py --user-agent "Prénom Nom courriel@exemple.com"
+   databricks fs cp -r data/bronze/filings dbfs:/Volumes/workspace/finrequest_bronze/raw/filings --overwrite
+   ```
+
+2. `notebooks/04_silver_filing_chunks` : découpe les rapports en passages.
+3. `notebooks/05_gold_vector_index` : crée le point de terminaison `finrequest-vs` et l'index. Le premier calcul des vecteurs a pris environ 5 h 30 sur le compte d'essai (voir plus bas). **Le point de terminaison est facturé à l'heure tant qu'il existe** : la dernière cellule le supprime (`SUPPRIMER = True`).
+4. `notebooks/06_agent` : pose des questions à l'agent et affiche la vérification des citations.
+5. `notebooks/07_evaluation` : évalue l'agent (par défaut un premier essai de 3 questions ; toutes les questions, 3 répétitions et les deux modèles pour l'évaluation complète, environ 10 minutes).
+
+La phase B a été construite sur un compte d'essai Databricks. La Free Edition permet un seul point de terminaison de recherche vectorielle (un index Delta Sync, comme ici) ; la disponibilité des modèles (`databricks-gpt-oss-120b`, `databricks-gte-large-en`) et les quotas de calcul restent à vérifier.
 
 ## Choix de méthode et limites connues
 
@@ -196,12 +248,20 @@ Résultat sur GPT-OSS : 75 % de réussite à la première évaluation, 95 % à l
 - Les faits attendus ont été écrits à la main et peuvent contenir des erreurs (un cas corrigé, q06).
 - Données : la table gold n'a pas la provision pour pertes de Capital One (concept XBRL non retenu dans `indicators.yml`).
 
-## Prochaines étapes (phase A, suite)
+## Prochaines étapes
 
-- [x] Couche gold : un indicateur annuel par entreprise, en choisissant le concept XBRL par ordre de préférence (`src/finrequest/data/indicators.yml`)
-- [x] Job décrit en code (Databricks Asset Bundle)
-- [ ] Extraction des mêmes indicateurs depuis les PDF des 10-K avec le LLM de FinRAG
-- [ ] Table de comparaison PDF / XBRL et taux d'exactitude par indicateur
+- [x] Phase A : chiffres XBRL, couches bronze, silver et gold, job décrit en code
+- [x] Phase B : passages des 10-K, index vectoriel, agent et son évaluation
+- [ ] Passage sur Databricks Free Edition et améliorations techniques :
+  - notebook 04 en `MERGE` au lieu d'`overwrite` (synchronisation de l'index sans tout recalculer) ;
+  - provision pour pertes de Capital One dans `indicators.yml` ;
+  - notebooks 04 à 07 dans le job `databricks.yml` ;
+  - passage à Databricks AI Search (nouveau nom de Vector Search) et à `databricks-openai` ;
+  - qualité de la recherche mesurée séparément (recall@k sur des passages étiquetés).
+- [ ] Entrepôt Snowflake et modèles dbt
+- [ ] Tableau de bord Power BI
+- [ ] Azure Data Factory, Terraform et déploiement continu (GitHub Actions)
+- [ ] Extraction des mêmes indicateurs depuis les PDF des 10-K avec le LLM de FinRAG, et comparaison PDF / XBRL (taux d'exactitude par indicateur)
 
 ## Source des données
 
