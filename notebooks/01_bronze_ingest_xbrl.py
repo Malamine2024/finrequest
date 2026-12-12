@@ -20,6 +20,7 @@
 # COMMAND ----------
 
 # MAGIC %pip install -q --no-cache-dir "finrequest @ https://github.com/Malamine2024/finrequest/archive/refs/heads/main.zip"
+# MAGIC %pip install -q --no-cache-dir --force-reinstall --no-deps "finrequest @ https://github.com/Malamine2024/finrequest/archive/refs/heads/main.zip"
 
 # COMMAND ----------
 

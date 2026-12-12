@@ -56,6 +56,7 @@ notebooks/     notebooks Databricks (format source .py)
 databricks.yml job du pipeline décrit en code (Databricks Asset Bundle)
 scripts/       ingestion depuis votre ordinateur (solution de repli)
 tests/         tests pytest, lancés par GitHub Actions à chaque push
+CHANGELOG.md   historique des mises à jour (phase A, phase B, maintenance)
 ```
 
 ## Démarrage

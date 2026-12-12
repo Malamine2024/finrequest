@@ -1,0 +1,110 @@
+# Historique des mises à jour
+
+Les versions les plus récentes sont en haut. Chaque entrée donne la date, le but, les changements principaux et le ou les commits correspondants (identifiants de l'historique actuel du dépôt).
+
+Les commits de la phase B ne portent un numéro (B8, B9…) qu'à partir de l'agent ; les étapes précédentes sont désignées par leur nom.
+
+## M1 : maintenance (12 décembre 2026)
+
+Petites corrections, sans changement du code du paquet ni des tests (140 tests).
+
+- CI : `actions/checkout@v7` et `actions/setup-python@v7` (au lieu de v4 et v5).
+- `.gitattributes` : fins de ligne LF dans le dépôt, quel que soit le système (supprime les avertissements LF/CRLF sous Windows).
+- Notebooks 01 à 04 : deuxième ligne d'installation avec `--force-reinstall --no-deps`, comme dans les notebooks 06 et 07, pour que la dernière version du code poussée sur GitHub soit toujours installée.
+- Ajout de ce fichier.
+
+## Phase B : RAG et agent sur le texte des rapports 10-K
+
+### Résultats dans le README (11 décembre 2026) : `daacc2a`
+
+Section « Évaluation de l'agent » : GPT-OSS 120B réussit 60 réponses sur 63 (95 %), Llama 3.3 70B 50 sur 63 (79 %) ; temps moyen 7 s contre 17 s. Méthode et limites.
+
+### B14 : version finale de l'évaluation (11 décembre 2026) : `07750b8`
+
+Faits attendus revus, refus reconnus, règle de réussite testée. Mode `renoter` : recalcul des mesures à partir des réponses enregistrées, sans réinterroger les modèles. Exécution parallèle (environ 10 minutes) avec nouvelles tentatives sur 503 et 429.
+
+### B13.1 (11 décembre 2026) : `b662425`
+
+Citations placées après une conclusion, citations de variation, question q06 vérifiée sur le texte, reprise après une erreur 503.
+
+### B13 : chiffres au code, texte aux juges (11 décembre 2026) : `1b0369f`
+
+Les chiffres sont vérifiés par le code, le texte par les juges LLM. Montants répétés et citations de variation reconnus.
+
+### B12 : évaluation corrigée (11 décembre 2026) : `3d3109f`
+
+Arrondis, question q16, faits essentiels, refus, juge d'ancrage (`Guidelines`, affiché mais hors réussite).
+
+### B11.2 (11 décembre 2026) : `a042c74`
+
+Notebook 07 : affichage correct quand un tableau est vide (aucun échec, rien à vérifier).
+
+### B11.1 (11 décembre 2026) : `d269b20`
+
+Montants écrits à la française (« 6,3 milliards », « 6,3 G$ »), variations calculées, apostrophes typographiques.
+
+### B11 : évaluation de l'agent (10 décembre 2026) : `57093a3`
+
+Notebook 07, `evaluation.py` et `eval_questions.yml` : 21 questions en 7 catégories, posées 3 fois à chaque modèle. Valeurs attendues lues dans la table gold. Résultats dans la table `finrequest_gold.agent_evaluation` et une expérience MLflow.
+
+### B10.1 (8 décembre 2026) : `255618b`
+
+Les questions de risque de marché cherchent aussi dans `mdna` (les banques y placent leur « Market Risk Management »). Une recherche vide renvoie un conseil et ne compte pas. Citations en début de ligne, pertes écrites en valeur absolue.
+
+### B10 : GPT-OSS 120B par défaut (8 décembre 2026) : `e0deddb`
+
+Modèle par défaut `databricks-gpt-oss-120b` (Llama 3.3 70B inventait des « citations-calculs »). Une deuxième recherche est demandée si le modèle veut répondre après une seule ; une recherche identique est refusée. Vérification des citations élargie (crochets `【 】`, citations regroupées).
+
+### B9.1 et B9.2 (8 décembre 2026) : `d5941ba`, `0e12ba5`
+
+Clés des indicateurs écrites en texte, pour des traces MLflow lisibles.
+
+### B9 : vérification des citations (8 décembre 2026) : `0bd289c`
+
+`citations.py` : chaque citation `[XBRL:JPM:net_income:2024]` est comparée à la table gold, chaque `[S3]` aux passages retrouvés. Comparaison Llama / GPT-OSS dans le notebook 06.
+
+### B8 : consignes de l'agent (8 décembre 2026) : `d780694`
+
+6 passages par recherche, consignes en étapes, vérification des valeurs citées.
+
+### Étape 4 : agent (8 décembre 2026) : `13cc4c2`
+
+`agent.py` et notebook 06 : un LLM avec deux outils, `get_indicators` (table gold) et `search_filings` (index des 10-K, filtres ticker / année / section).
+
+### Étape 3 : index vectoriel (7 décembre 2026) : `62f4301`
+
+Notebook 05 : point de terminaison Vector Search `finrequest-vs` et index Delta Sync `finrequest_gold.filing_chunks_index` (embeddings `databricks-gte-large-en`, recherche hybride).
+
+### Étape 2 : sections et passages (5 au 7 décembre 2026) : `08b72a7`, `f5028a5`, `a90cba9`, `0f022d6`
+
+`sections.py` et notebook 04 : texte des 10-K découpé en sections (business, risk_factors, mdna, market_risk, financial_statements, other) puis en passages d'environ 4 000 caractères (table `finrequest_silver.filing_chunks`, 21 659 passages). Corrections : repli par titre pour les banques sans plan « Item », occurrence la plus longue d'une section, renvois courts ignorés, « Selected Financial Data », en-têtes de page répétés (Aflac, AIG).
+
+### Étape 1 : téléchargement des 10-K (5 décembre 2026) : `b6fbd80`
+
+`filings.py` et `scripts/ingest_filings_local.py` : 3 derniers 10-K de chaque entreprise et, s'il existe, le rapport annuel joint en annexe EX-13 (90 rapports, 102 documents).
+
+## Phase A : chiffres XBRL de la SEC (médaillon bronze / silver / gold)
+
+### Couche gold : un concept par série (5 décembre 2026) : `b05e1a4`
+
+Un seul concept XBRL par série d'une entreprise, trésorerie au sens large.
+
+### Couche gold : vraisemblance et limites (5 décembre 2026) : `2f5df10`
+
+Contrôle de vraisemblance (`plausibility_flags`), noms officiels des entreprises, limites documentées dans le README.
+
+### Couche gold : exercices, couverture, identité comptable (4 décembre 2026) : `69ad723`, `e0f9c11`
+
+Exercices voisins, couverture des indicateurs par secteur, identité comptable actif = passif + capitaux propres. Contrôles de qualité silver complétés.
+
+### CIK dans la configuration (4 décembre 2026) : `3971c0e`
+
+Le CIK peut être indiqué dans `companies.yml` quand la recherche par ticker échoue (BK).
+
+### Installation du paquet dans les notebooks (4 décembre 2026) : `932c1da`, `d60943e`, `8e81010`
+
+Les notebooks installent le paquet depuis GitHub ; la configuration (`companies.yml`, `indicators.yml`) est livrée avec le paquet dans `src/finrequest/data`.
+
+### Version initiale (4 décembre 2026) : `3bfcbea`
+
+Pipeline XBRL bronze, silver et gold sur Databricks pour 30 banques et assureurs américains et 16 indicateurs. Client SEC, job décrit en code (`databricks.yml`), CI GitHub Actions (ruff et pytest).

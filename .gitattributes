@@ -1,0 +1,2 @@
+# Fins de ligne : LF dans le dépôt, quel que soit le système (Windows, Linux, macOS).
+* text=auto eol=lf
