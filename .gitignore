@@ -6,3 +6,7 @@ __pycache__/
 /data/
 .env
 .databricks/
+# Clés et connexion Snowflake : jamais dans le dépôt
+*.p8
+*.pem
+connections.toml

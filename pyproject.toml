@@ -15,6 +15,12 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
+    "cryptography>=42",
+]
+snowflake = [
+    "snowflake-connector-python[pandas]>=3.12",
+    "cryptography>=42",
+    "pyarrow>=14",
 ]
 
 [build-system]

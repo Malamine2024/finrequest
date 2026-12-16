@@ -1,0 +1,45 @@
+-- FinRequest : préparation de Snowflake (étape C1).
+-- À exécuter une fois dans Snowsight, avec le rôle ACCOUNTADMIN :
+-- tout sélectionner (Ctrl+A), puis Ctrl+Entrée. Relançable sans risque (IF NOT EXISTS).
+
+USE ROLE ACCOUNTADMIN;
+
+-- 1. Garde-fou de coût : 20 crédits par mois au plus pour l'entrepôt du projet.
+CREATE RESOURCE MONITOR IF NOT EXISTS FINREQUEST_MONITOR
+  WITH CREDIT_QUOTA = 20
+  FREQUENCY = MONTHLY
+  START_TIMESTAMP = IMMEDIATELY
+  TRIGGERS
+    ON 75 PERCENT DO NOTIFY
+    ON 100 PERCENT DO SUSPEND
+    ON 110 PERCENT DO SUSPEND_IMMEDIATE;
+
+-- 2. Entrepôt de calcul : le plus petit, arrêté après 60 s sans requête.
+CREATE WAREHOUSE IF NOT EXISTS FINREQUEST_WH
+  WAREHOUSE_SIZE = 'XSMALL'
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE
+  RESOURCE_MONITOR = FINREQUEST_MONITOR
+  COMMENT = 'FinRequest : chargement, dbt et Power BI';
+
+-- 3. Base et schéma des données brutes (dbt créera STAGING et MARTS).
+CREATE DATABASE IF NOT EXISTS FINREQUEST;
+CREATE SCHEMA IF NOT EXISTS FINREQUEST.RAW;
+
+-- 4. Rôle du projet : seulement les droits nécessaires.
+CREATE ROLE IF NOT EXISTS FINREQUEST_ROLE;
+GRANT USAGE, OPERATE ON WAREHOUSE FINREQUEST_WH TO ROLE FINREQUEST_ROLE;
+GRANT USAGE, CREATE SCHEMA ON DATABASE FINREQUEST TO ROLE FINREQUEST_ROLE;
+GRANT OWNERSHIP ON SCHEMA FINREQUEST.RAW TO ROLE FINREQUEST_ROLE COPY CURRENT GRANTS;
+GRANT ROLE FINREQUEST_ROLE TO ROLE SYSADMIN;
+
+-- 5. Donnez aussi ce rôle à votre utilisateur Snowsight (remplacez <VOTRE_UTILISATEUR>,
+--    que SELECT CURRENT_USER(); affiche), puis exécutez cette ligne seule :
+-- GRANT ROLE FINREQUEST_ROLE TO USER <VOTRE_UTILISATEUR>;
+
+-- Vérifications (une ligne à la fois : Snowsight n'affiche que le dernier résultat) :
+-- SHOW RESOURCE MONITORS LIKE 'FINREQUEST%';
+-- SHOW WAREHOUSES LIKE 'FINREQUEST%';
+-- SHOW SCHEMAS IN DATABASE FINREQUEST;
+-- SHOW GRANTS TO ROLE FINREQUEST_ROLE;

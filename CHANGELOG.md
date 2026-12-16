@@ -4,6 +4,17 @@ Les versions les plus récentes sont en haut. Chaque entrée donne la date, le b
 
 Les commits de la phase B ne portent un numéro (B8, B9…) qu'à partir de l'agent ; les étapes précédentes sont désignées par leur nom.
 
+## Phase C : Snowflake et dbt
+
+### C1 à C3 : Snowflake, connexion par clé, chargement (16 décembre 2026)
+
+- `snowflake/setup.sql` : moniteur de ressources (20 crédits par mois), entrepôt X-Small arrêté après 60 s, base `FINREQUEST`, schéma `RAW`, rôle `FINREQUEST_ROLE`.
+- `snowflake/service_user.sql` : utilisateur technique `FINREQUEST_SVC` (type SERVICE, sans mot de passe), connexion par paire de clés.
+- `src/finrequest/snowflake_io.py` : création de la paire de clés (PKCS#8 chiffrée), lecture et vérification de `~/.snowflake/connections.toml`, connexion, préparation et chargement des tables.
+- Scripts : `snowflake_keypair.py` (clés et modèle de connexion), `snowflake_check.py` (test de connexion), `load_snowflake.py` (sauvegarde Parquet → `FINREQUEST.RAW`, comptes vérifiés).
+- `pyproject.toml` : groupe facultatif `[snowflake]` ; `cryptography` dans `[dev]` pour les tests. `.gitignore` : clés et `connections.toml`.
+- 29 tests sans connexion (`tests/test_snowflake_io.py`) : 169 tests au total.
+
 ## M2 : README à jour, dossier `config/` supprimé (12 décembre 2026)
 
 - README : introduction qui décrit le projet tel qu'il est, badge CI, résumé « En bref » (données, texte, agent, tests), tableau d'état de la phase B, schéma de la phase B, structure complétée (`citations.py`, `evaluation.py`, scripts), démarrage de la phase B (notebooks 04 à 07), prochaines étapes selon la feuille de route.
