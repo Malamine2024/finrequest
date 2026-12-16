@@ -10,3 +10,7 @@ __pycache__/
 *.p8
 *.pem
 connections.toml
+# Power BI : cache de données et réglages locaux (le projet .pbip, lui, est versionné)
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+*.pbix

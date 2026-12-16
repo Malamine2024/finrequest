@@ -12,6 +12,12 @@ models:
               arguments:
                 values: [bank, insurance]
 
+  - name: dim_fiscal_year
+    description: Une ligne par exercice ; dimension commune du filtre d'année dans Power BI.
+    columns:
+      - name: fiscal_year
+        data_tests: [unique, not_null]
+
   - name: dim_indicator
     description: Une ligne par indicateur, avec son unité et sa couverture.
     columns:

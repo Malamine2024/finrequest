@@ -6,6 +6,14 @@ Les commits de la phase B ne portent un numéro (B8, B9…) qu'à partir de l'ag
 
 ## Phase C : Snowflake et dbt
 
+### C5.1 : préparation du rapport Power BI (16 décembre 2026)
+
+- `snowflake/bi_user.sql` : rôle `FINREQUEST_BI_ROLE` et utilisateur `FINREQUEST_BI` en lecture seule sur `MARTS` (droits futurs inclus, car dbt recrée les tables), même clé que `FINREQUEST_SVC`.
+- `scripts/snowflake_keypair.py --afficher` : réaffiche la clé publique existante et son empreinte.
+- dbt : modèle `dim_fiscal_year`, dimension commune du filtre d'année dans Power BI (2 tests de plus).
+- `powerbi/README.md` (connexion par clé, modèle en étoile, 3 pages, enregistrement `.pbip`) et `powerbi/MESURES.md` (13 mesures DAX expliquées).
+- `.gitignore` : cache de données de Power BI et fichiers `.pbix`.
+
 ### C4.1 : devises et exception AIG 2008 (16 décembre 2026)
 
 Suite au premier `dbt build` sur Snowflake (ERROR=0, 2 avertissements) :

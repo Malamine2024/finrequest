@@ -11,6 +11,7 @@ Affiche ensuite la clé publique sur une ligne, à coller dans snowflake/service
 Usage :
     python scripts/snowflake_keypair.py            # refuse d'écraser une clé existante
     python scripts/snowflake_keypair.py --force    # remplace la clé (l'ancienne ne marchera plus)
+    python scripts/snowflake_keypair.py --afficher # réaffiche la clé publique existante
 """
 
 from __future__ import annotations
@@ -33,12 +34,26 @@ from finrequest.snowflake_io import (
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--force", action="store_true", help="remplacer une clé existante")
+    parser.add_argument(
+        "--afficher", action="store_true", help="réafficher la clé publique existante"
+    )
     args = parser.parse_args()
 
     home = snowflake_home()
     home.mkdir(parents=True, exist_ok=True)
     private_path = home / KEY_FILENAME
     public_path = home / PUBLIC_KEY_FILENAME
+
+    if args.afficher:
+        if not public_path.exists():
+            print(f"Aucune clé publique : {public_path}. Lancez le script sans --afficher.")
+            return 1
+        public_pem = public_path.read_bytes()
+        print("=== Clé publique (une ligne, à coller entre les apostrophes) ===")
+        print(public_key_body(public_pem))
+        print("\n=== Empreinte (doit égaler RSA_PUBLIC_KEY_FP dans DESC USER) ===")
+        print(public_key_fingerprint(public_pem))
+        return 0
 
     if private_path.exists() and not args.force:
         print(f"Une clé existe déjà : {private_path}")
