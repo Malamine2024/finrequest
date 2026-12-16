@@ -26,3 +26,29 @@ jobs:
 
       - name: Tests
         run: pytest -q
+
+  dbt:
+    # Exécute tout le projet dbt (modèles et tests) sur une base DuckDB d'exemple :
+    # vérifie le SQL à chaque push, sans Snowflake ni secret.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dbt
+    env:
+      DBT_DUCKDB_PATH: target/finrequest.duckdb
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer dbt et DuckDB
+        run: pip install "dbt-core>=1.12,<1.13" "dbt-duckdb>=1.12,<1.13" pandas
+
+      - name: Créer les données d'exemple
+        run: python ci/donnees_exemple.py "$DBT_DUCKDB_PATH"
+
+      - name: dbt build (modèles et tests)
+        run: dbt build --profiles-dir ci

@@ -1,0 +1,19 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Tables chargées par scripts/load_snowflake.py depuis la sauvegarde Databricks
+      (couche gold de FinRequest et résultats de l'évaluation de l'agent).
+    schema: raw
+    tables:
+      - name: annual_indicators
+        description: Une valeur par entreprise, exercice et indicateur (couche gold, XBRL de la SEC).
+      - name: indicator_coverage
+        description: Part des couples entreprise-exercice couverts, par indicateur.
+      - name: balance_sheet_check
+        description: Identité comptable actif = passif + capitaux propres, par entreprise et exercice.
+      - name: plausibility_flags
+        description: Variations d'un facteur 10 ou plus d'un exercice à l'autre, et changements de concept.
+      - name: agent_evaluation
+        description: Une ligne par réponse de l'agent évaluée (notebook 07), toutes évaluations confondues.

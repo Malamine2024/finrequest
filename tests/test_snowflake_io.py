@@ -200,3 +200,21 @@ def test_prepare_frame_uppercases_and_serializes_nested():
     assert out.loc[1, "META"] == '{"k": "é"}'
     assert out.loc[0, "TICKER"] == "JPM"
     assert list(df.columns) == ["ticker", "value", "tags", "meta"]  # l'original n'est pas modifié
+
+
+# --------------------------------------------------------------------------- profil dbt
+
+
+def test_dbt_profile_yaml(tmp_path):
+    import yaml
+
+    conf = sio.load_connection(path=_write_conf(tmp_path))
+    profile = yaml.safe_load(sio.dbt_profile_yaml(conf))
+    out = profile["finrequest"]["outputs"]["snowflake"]
+    assert profile["finrequest"]["target"] == "snowflake"
+    assert out["type"] == "snowflake"
+    assert out["account"] == "myorg-myaccount"
+    assert out["user"] == "FINREQUEST_SVC"
+    assert out["private_key_path"] == (tmp_path / "k.p8").as_posix()
+    assert out["private_key_passphrase"] == "{{ env_var('PRIVATE_KEY_PASSPHRASE') }}"
+    assert "secret" not in sio.dbt_profile_yaml(conf)

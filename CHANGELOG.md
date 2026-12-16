@@ -6,6 +6,24 @@ Les commits de la phase B ne portent un numéro (B8, B9…) qu'à partir de l'ag
 
 ## Phase C : Snowflake et dbt
 
+### C4.1 : devises et exception AIG 2008 (16 décembre 2026)
+
+Suite au premier `dbt build` sur Snowflake (ERROR=0, 2 avertissements) :
+
+- Unités : `stg_annual_indicators` garde l'unité déclarée (`unit_reported`) et normalise `unit`. Travelers (TRV) a étiqueté deux bénéfices par action `pure` (→ `USD/shares`) ; Chubb (CB), domiciliée en Suisse, a déclaré 6 dividendes en francs suisses (`CHF/shares`, dont deux étiquetés `CHF`). Le test des unités redevient bloquant.
+- `mart_company_year` et les ratios : seules les valeurs en dollars entrent dans les colonnes ; les dividendes de Chubb en CHF y restent vides (pas de conversion inventée) et restent visibles dans `fct_annual_indicators`. Nouveau test : aucune valeur en CHF dans `mart_company_year`.
+- ROE : l'exception vérifiée d'AIG en 2008 (perte de 99,3 G$, ROE d'environ -120 %) est exclue du test de bornes, qui reste sensible à toute nouvelle anomalie.
+- Données d'exemple de la CI : un dividende en CHF et un bénéfice par action `pure`, pour tester ce traitement à chaque push.
+
+### C4 : projet dbt (16 décembre 2026)
+
+- Dossier `dbt/` : 5 vues de staging (`FINREQUEST.STAGING`) et 6 tables d'analyse (`FINREQUEST.MARTS`) : `dim_company`, `dim_indicator`, `fct_annual_indicators`, `mart_company_year` (indicateurs en colonnes), `mart_financial_ratios` (ROE, ROA, fonds propres, croissance, distribution, ratios bancaires et d'assurance), `mart_agent_evaluation` (taux de réussite par évaluation, modèle et catégorie).
+- 35 tests de données : clés uniques, valeurs permises, liens entre tables, 30 entreprises, identité comptable, évaluation finale complète, ratios dans des bornes plausibles (avertissement) ; deux tests génériques maison (`unique_combination`, `between`), sans paquet externe.
+- Macro `generate_schema_name` : schémas nommés exactement STAGING et MARTS.
+- Scripts : `dbt_profile.py` (profil dbt créé depuis `connections.toml`), `dbt_run.py` (lance dbt en demandant la phrase de passe de la clé).
+- CI : nouveau job `dbt`, qui exécute tout le projet sur une base DuckDB d'exemple (`dbt/ci/donnees_exemple.py`), sans Snowflake ni secret.
+- `pyproject.toml` : groupe facultatif `[dbt]` (dbt 1.12, version stable fixée). 170 tests pytest.
+
 ### C1 à C3 : Snowflake, connexion par clé, chargement (16 décembre 2026)
 
 - `snowflake/setup.sql` : moniteur de ressources (20 crédits par mois), entrepôt X-Small arrêté après 60 s, base `FINREQUEST`, schéma `RAW`, rôle `FINREQUEST_ROLE`.

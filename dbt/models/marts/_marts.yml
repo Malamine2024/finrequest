@@ -1,0 +1,104 @@
+version: 2
+
+models:
+  - name: dim_company
+    description: Une ligne par entreprise (30 banques et assureurs américains).
+    columns:
+      - name: ticker
+        data_tests: [unique, not_null]
+      - name: sector
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [bank, insurance]
+
+  - name: dim_indicator
+    description: Une ligne par indicateur, avec son unité et sa couverture.
+    columns:
+      - name: indicator_id
+        data_tests: [unique, not_null]
+
+  - name: fct_annual_indicators
+    description: Valeurs annuelles déclarées, avec leur provenance XBRL et les signalements de la couche gold.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [ticker, fiscal_year, indicator_id]
+    columns:
+      - name: ticker
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_company')
+                field: ticker
+      - name: indicator_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_indicator')
+                field: indicator_id
+
+  - name: mart_company_year
+    description: Une ligne par entreprise et exercice, indicateurs en colonnes, contrôle d'identité comptable.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [ticker, fiscal_year]
+
+  - name: mart_financial_ratios
+    description: >
+      Ratios par entreprise et exercice. Les bornes testées signalent (avertissement) des
+      valeurs à examiner, sans bloquer : une perte exceptionnelle peut donner un ROE négatif.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [ticker, fiscal_year]
+    columns:
+      - name: roe
+        description: >
+          Résultat net / capitaux propres moyens de l'exercice. Exception vérifiée : AIG en 2008
+          (perte de 99,3 G$ pour des capitaux propres de 104 puis 61 G$, ROE d'environ -120 %).
+        data_tests:
+          - between:
+              arguments: {min_value: -1, max_value: 1}
+              config:
+                severity: warn
+                where: "not (ticker = 'AIG' and fiscal_year = 2008)"
+      - name: roa
+        description: Résultat net / actif moyen de l'exercice.
+        data_tests:
+          - between:
+              arguments: {min_value: -0.2, max_value: 0.2}
+              config: {severity: warn}
+      - name: equity_to_assets
+        description: Capitaux propres / actif total en fin d'exercice.
+        data_tests:
+          - between:
+              arguments: {min_value: 0, max_value: 1}
+              config: {severity: warn}
+      - name: net_income_growth
+        description: Variation du résultat net par rapport à l'exercice précédent.
+      - name: payout_ratio
+        description: >
+          Dividende par action / bénéfice dilué par action. Vide pour Chubb les années où
+          ses dividendes ont été déclarés en francs suisses.
+      - name: net_interest_income_to_assets
+        description: Banques seulement. Revenu net d'intérêts / actif moyen (proche de la marge d'intérêt).
+      - name: provision_to_net_interest_income
+        description: Banques seulement. Provision pour pertes de crédit / revenu net d'intérêts.
+      - name: deposits_to_liabilities
+        description: Banques seulement. Dépôts / passif total.
+      - name: net_income_to_premiums
+        description: Assureurs seulement. Résultat net / primes acquises.
+
+  - name: mart_agent_evaluation
+    description: Taux de réussite de l'agent par évaluation, modèle et catégorie de question.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [evaluation_id, modele, categorie]
+    columns:
+      - name: taux_reussite
+        data_tests:
+          - between:
+              arguments: {min_value: 0, max_value: 1}

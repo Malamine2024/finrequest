@@ -198,6 +198,32 @@ def connect(name: str = CONNECTION_NAME, path: Path | None = None):
         )
 
 
+def dbt_profile_yaml(conn: dict[str, str], threads: int = 4) -> str:
+    """profiles.yml de dbt pour Snowflake, à partir de la connexion de connections.toml.
+
+    La phrase de passe n'y est pas écrite : dbt la lit dans PRIVATE_KEY_PASSPHRASE.
+    """
+    key_path = Path(conn["private_key_file"]).as_posix()
+    return (
+        "# Profil dbt de FinRequest (hors du dépôt), créé par scripts/dbt_profile.py.\n"
+        "finrequest:\n"
+        "  target: snowflake\n"
+        "  outputs:\n"
+        "    snowflake:\n"
+        "      type: snowflake\n"
+        f'      account: "{conn["account"]}"\n'
+        f'      user: "{conn["user"]}"\n'
+        f'      role: "{conn["role"]}"\n'
+        f'      warehouse: "{conn["warehouse"]}"\n'
+        f'      database: "{conn["database"]}"\n'
+        "      schema: STAGING\n"
+        f'      private_key_path: "{key_path}"\n'
+        f"      private_key_passphrase: \"{{{{ env_var('{PASSPHRASE_ENV}') }}}}\"\n"
+        f"      threads: {threads}\n"
+        "      client_session_keep_alive: false\n"
+    )
+
+
 # --------------------------------------------------------------------------- chargement
 
 

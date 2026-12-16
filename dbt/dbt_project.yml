@@ -1,0 +1,24 @@
+# Projet dbt de FinRequest : transforme FINREQUEST.RAW (tables chargées depuis Databricks)
+# en schémas STAGING (vues propres) et MARTS (tables d'analyse pour Power BI).
+name: finrequest
+version: "1.0.0"
+profile: finrequest
+config-version: 2
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: ["target", "dbt_packages", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  finrequest:
+    staging:
+      +materialized: view
+      +schema: staging
+    marts:
+      +materialized: table
+      +schema: marts

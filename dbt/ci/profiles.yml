@@ -1,0 +1,10 @@
+# Profil de la CI (et des essais locaux sans Snowflake) : une base DuckDB dans un fichier,
+# remplie de données d'exemple par ci/donnees_exemple.py. Aucun secret.
+finrequest:
+  target: ci
+  outputs:
+    ci:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'target/finrequest.duckdb') }}"
+      schema: staging
+      threads: 4

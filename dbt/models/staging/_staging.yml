@@ -1,0 +1,81 @@
+version: 2
+
+models:
+  - name: stg_annual_indicators
+    description: Indicateurs annuels de la couche gold, une ligne par entreprise, exercice et indicateur.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [ticker, fiscal_year, indicator_id]
+    columns:
+      - name: ticker
+        data_tests: [not_null]
+      - name: fiscal_year
+        data_tests: [not_null]
+      - name: indicator_id
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [total_assets, total_liabilities, shareholders_equity, total_equity,
+                         temporary_equity, cash, deposits, revenue, net_interest_income,
+                         credit_loss_provision, premiums_earned, net_income, eps_basic,
+                         eps_diluted, dividends_per_share, shares_outstanding]
+      - name: sector
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [bank, insurance]
+      - name: unit
+        description: >
+          Unité normalisée (voir unit_reported pour l'unité déclarée). CHF/shares : dividendes
+          de Chubb déclarés en francs suisses, exclus des colonnes en dollars des marts.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [USD, USD/shares, shares, CHF/shares]
+      - name: value
+        data_tests: [not_null]
+
+  - name: stg_indicator_coverage
+    description: Couverture de chaque indicateur.
+    columns:
+      - name: indicator_id
+        data_tests: [unique, not_null]
+      - name: coverage
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: stg_balance_sheet_check
+    description: Identité comptable par entreprise et exercice.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [ticker, fiscal_year]
+
+  - name: stg_plausibility_flags
+    description: Valeurs signalées comme invraisemblables ou issues d'un changement de concept.
+
+  - name: stg_agent_evaluation
+    description: Réponses de l'agent évaluées (notebook 07), une ligne par réponse.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [evaluation_id, modele, question_id, repetition]
+          config:
+            severity: warn
+    columns:
+      - name: evaluation_id
+        data_tests: [not_null]
+      - name: categorie
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [chiffre, comparaison, variation, risque, evenement, hors_perimetre,
+                         cas_limite]
+              config:
+                severity: warn

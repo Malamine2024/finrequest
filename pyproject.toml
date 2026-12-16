@@ -22,6 +22,11 @@ snowflake = [
     "cryptography>=42",
     "pyarrow>=14",
 ]
+# Version stable 1.12 fixée : sans borne haute, pip choisirait une préversion bêta.
+dbt = [
+    "dbt-core>=1.12,<1.13",
+    "dbt-snowflake>=1.12,<1.13",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
