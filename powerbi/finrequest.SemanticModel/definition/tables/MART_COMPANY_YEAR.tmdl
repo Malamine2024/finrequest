@@ -1,0 +1,277 @@
+table MART_COMPANY_YEAR
+	lineageTag: e7d04a7f-7054-4d4a-b007-2e5c656e0e92
+
+	measure Entreprises = CALCULATE ( COUNTROWS ( DIM_COMPANY ), MART_COMPANY_YEAR )
+		formatString: 0
+		lineageTag: 1eb4ecf5-2c09-4597-9fe9-8c621aab69db
+
+	measure 'Actif total (G$)' = DIVIDE ( SUM ( MART_COMPANY_YEAR[TOTAL_ASSETS] ), 1e9 )
+		formatString: 0.0
+		lineageTag: b8f7a497-909a-41b3-abc3-693a400ada48
+
+	measure 'Identité comptable respectée' = DIVIDE ( CALCULATE ( COUNTROWS ( MART_COMPANY_YEAR ), MART_COMPANY_YEAR[BALANCE_CHECK_PASSED] = TRUE () ), CALCULATE ( COUNTROWS ( MART_COMPANY_YEAR ), NOT ISBLANK ( MART_COMPANY_YEAR[BALANCE_CHECK_PASSED] ) ) )
+		formatString: 0.0\ %;-0.0\ %;0.0\ %
+		lineageTag: 25a268bf-0254-4e81-bce0-4a1c698a6d31
+
+	measure 'ROE pondéré' = DIVIDE ( SUM ( MART_COMPANY_YEAR[NET_INCOME] ), SUM ( MART_COMPANY_YEAR[SHAREHOLDERS_EQUITY] ) )
+		formatString: 0.0\ %;-0.0\ %;0.0\ %
+		lineageTag: acb0d2b3-f54d-49ba-8c0b-5349b50cd620
+
+	measure 'Résultat net (G$)' = DIVIDE ( SUM ( MART_COMPANY_YEAR[NET_INCOME] ), 1e9 )
+		formatString: 0.0
+		lineageTag: 61921497-00d6-4d8e-b20a-3aed5779e968
+
+	column TICKER
+		dataType: string
+		isHidden
+		lineageTag: dea993db-8576-4552-8e62-a39fbef4e046
+		summarizeBy: none
+		sourceColumn: TICKER
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column ENTITY_NAME
+		dataType: string
+		isHidden
+		lineageTag: af17c1b1-b1c9-4b88-870f-1d7136f72b98
+		summarizeBy: none
+		sourceColumn: ENTITY_NAME
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column SECTOR
+		dataType: string
+		isHidden
+		lineageTag: 5301e579-5def-46b0-804c-18cf9b4d66ae
+		summarizeBy: none
+		sourceColumn: SECTOR
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column FISCAL_YEAR
+		dataType: double
+		isHidden
+		lineageTag: fe11056d-b865-4962-b851-833008413310
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column FISCAL_YEAR_END
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: dd4d792e-4d4f-4f01-b146-12e60cd2940f
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR_END
+
+		variation Variation
+			isDefault
+			relationship: b693f719-458f-4f52-b6e3-bc21278cd692
+			defaultHierarchy: LocalDateTable_a5453d20-ec38-46ca-b8ea-300a8cc39c8b.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column TOTAL_ASSETS
+		dataType: double
+		lineageTag: 186ce499-e828-4ed7-a553-935864962b9b
+		summarizeBy: sum
+		sourceColumn: TOTAL_ASSETS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column TOTAL_LIABILITIES
+		dataType: double
+		lineageTag: 58be9213-c343-47c7-9836-1dc37263d677
+		summarizeBy: sum
+		sourceColumn: TOTAL_LIABILITIES
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column SHAREHOLDERS_EQUITY
+		dataType: double
+		lineageTag: 05062ff9-2727-4a6a-aae8-6c4831156a36
+		summarizeBy: sum
+		sourceColumn: SHAREHOLDERS_EQUITY
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column TOTAL_EQUITY
+		dataType: double
+		lineageTag: 6876efe6-1abb-4f65-8652-35fd5cfb0024
+		summarizeBy: sum
+		sourceColumn: TOTAL_EQUITY
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column TEMPORARY_EQUITY
+		dataType: double
+		lineageTag: 135f7026-b392-4dc0-bfa3-8017ab6618c5
+		summarizeBy: sum
+		sourceColumn: TEMPORARY_EQUITY
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column CASH
+		dataType: double
+		lineageTag: edc14ab5-c4e3-4fab-98a3-192e8443e79b
+		summarizeBy: sum
+		sourceColumn: CASH
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column DEPOSITS
+		dataType: double
+		lineageTag: 0589e418-8098-46a0-9b40-54abfa1119cb
+		summarizeBy: sum
+		sourceColumn: DEPOSITS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column REVENUE
+		dataType: double
+		lineageTag: 79771373-e09f-49b2-b39c-92e82b51c6d0
+		summarizeBy: sum
+		sourceColumn: REVENUE
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column NET_INTEREST_INCOME
+		dataType: double
+		lineageTag: 2fb7ebaf-a697-47fa-bef4-f25360254696
+		summarizeBy: sum
+		sourceColumn: NET_INTEREST_INCOME
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column CREDIT_LOSS_PROVISION
+		dataType: double
+		lineageTag: 4a0ba02b-3758-45fc-93e7-118f398439d5
+		summarizeBy: sum
+		sourceColumn: CREDIT_LOSS_PROVISION
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column PREMIUMS_EARNED
+		dataType: double
+		lineageTag: b7f4d703-37ae-4510-bcd6-0af3cb0a7139
+		summarizeBy: sum
+		sourceColumn: PREMIUMS_EARNED
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column NET_INCOME
+		dataType: double
+		lineageTag: bd743650-e69c-449b-b852-e4362fa21403
+		summarizeBy: sum
+		sourceColumn: NET_INCOME
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column EPS_BASIC
+		dataType: double
+		lineageTag: 066d389d-aa2b-4073-b1d6-475d19c87e2e
+		summarizeBy: sum
+		sourceColumn: EPS_BASIC
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column EPS_DILUTED
+		dataType: double
+		lineageTag: 9e8ff9b2-c73b-4a4d-8d30-a81ed93eb75f
+		summarizeBy: sum
+		sourceColumn: EPS_DILUTED
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column DIVIDENDS_PER_SHARE
+		dataType: double
+		lineageTag: 24c7fd0d-c70c-4e44-ac98-13f9ff4a38dc
+		summarizeBy: sum
+		sourceColumn: DIVIDENDS_PER_SHARE
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column SHARES_OUTSTANDING
+		dataType: double
+		lineageTag: 511790fe-d5d4-49f1-9986-8a49be173229
+		summarizeBy: sum
+		sourceColumn: SHARES_OUTSTANDING
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column BALANCE_GAP_RATIO
+		dataType: double
+		lineageTag: 42aa0596-a5ab-43c9-8699-0e632099d2f1
+		summarizeBy: sum
+		sourceColumn: BALANCE_GAP_RATIO
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column BALANCE_CHECK_PASSED
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: b5c65690-2dd1-4bfc-9a4f-cce5b8bffa13
+		summarizeBy: none
+		sourceColumn: BALANCE_CHECK_PASSED
+
+		annotation SummarizationSetBy = Automatic
+
+	partition MART_COMPANY_YEAR = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    MART_COMPANY_YEAR_Table = MARTS_Schema{[Name="MART_COMPANY_YEAR",Kind="Table"]}[Data]
+				in
+				    MART_COMPANY_YEAR_Table
+
+	annotation PBI_ResultType = Table
+

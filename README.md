@@ -2,14 +2,15 @@
 
 [![CI](https://github.com/Malamine2024/finrequest/actions/workflows/ci.yml/badge.svg)](https://github.com/Malamine2024/finrequest/actions/workflows/ci.yml)
 
-Plateforme de données financières sur Databricks, prolongement de mon projet FinRAG. Elle rassemble les chiffres officiels (XBRL) que 30 banques et assureurs américains déclarent à la SEC, dans une architecture médaillon bronze / silver / gold. Un agent LLM répond ensuite aux questions sur ces entreprises en combinant ces chiffres et le texte de leurs rapports annuels 10-K, et chaque citation de sa réponse est vérifiée par le code.
+Plateforme de données financières, prolongement de mon projet FinRAG. Elle rassemble les chiffres officiels (XBRL) que 30 banques et assureurs américains déclarent à la SEC, dans une architecture médaillon bronze / silver / gold sur Databricks. Un agent LLM répond ensuite aux questions sur ces entreprises en combinant ces chiffres et le texte de leurs rapports annuels 10-K, et chaque citation de sa réponse est vérifiée par le code. Les résultats sont enfin chargés dans un entrepôt Snowflake, modélisés et testés avec dbt, puis présentés dans un rapport Power BI.
 
 **En bref**
 
 - **Données** : 30 entreprises, 16 indicateurs, exercices 2006 à 2025, 7 088 valeurs annuelles dans la couche gold ; identité comptable respectée à 1 % près pour environ 97 % des exercices.
 - **Texte** : 90 rapports 10-K (2023 à 2025), découpés en 21 659 passages indexés pour la recherche hybride (sens et mots-clés).
 - **Agent** : GPT-OSS 120B réussit **60 réponses sur 63 (95 %)** à l'évaluation, contre 50 sur 63 (79 %) pour Llama 3.3 70B ; chiffres vérifiés par le code, texte par des juges LLM ([détail](#évaluation-de-lagent-étape-5-notebook-07)).
-- **Qualité du code** : 140 tests pytest et l'analyse ruff, lancés par GitHub Actions à chaque push ; historique des versions dans [`CHANGELOG.md`](CHANGELOG.md).
+- **Analyse** : entrepôt Snowflake (connexion par paire de clés, accès en lecture seule pour la BI), 12 modèles dbt et 38 tests de données, rapport Power BI de 3 pages ([détail et captures](#phase-c--snowflake-dbt-et-power-bi)).
+- **Qualité du code** : 170 tests pytest et l'analyse ruff, plus l'exécution complète du projet dbt sur une base DuckDB d'exemple, lancés par GitHub Actions à chaque push ; historique des versions dans [`CHANGELOG.md`](CHANGELOG.md).
 
 | Couche | Outil | État |
 |---|---|---|
@@ -20,9 +21,9 @@ Plateforme de données financières sur Databricks, prolongement de mon projet F
 | Recherche dans les 10-K (RAG) | Databricks Vector Search | ✅ phase B |
 | Agent et évaluation | LLM servis par Databricks, MLflow | ✅ phase B |
 | Comparaison PDF / XBRL | Databricks, LLM de FinRAG | à venir |
-| Entrepôt | Snowflake + dbt | à venir |
-| Tableau de bord | Power BI | à venir |
-| Automatisation | Databricks Asset Bundles, GitHub Actions, Terraform | ✅ job en code (phase A) et CI ; Terraform à venir |
+| Entrepôt | Snowflake + dbt | ✅ phase C |
+| Tableau de bord | Power BI | ✅ phase C |
+| Automatisation | Databricks Asset Bundles, GitHub Actions, Terraform | ✅ job en code (phase A) et CI (pytest, ruff, dbt) ; Terraform à venir |
 
 ## Architecture médaillon
 
@@ -87,8 +88,13 @@ notebooks/     notebooks Databricks (format source .py), 00 à 07
 databricks.yml job du pipeline décrit en code (Databricks Asset Bundle, phase A)
 scripts/       téléchargement depuis votre ordinateur : chiffres XBRL (ingest_local.py)
                et rapports 10-K (ingest_filings_local.py)
+  snowflake_io.py  phase C : clés, connexion et chargement Snowflake
 tests/         tests pytest, lancés par GitHub Actions à chaque push
-CHANGELOG.md   historique des mises à jour (phase A, phase B, maintenance)
+snowflake/     scripts SQL : entrepôt, rôles, utilisateurs techniques (phase C)
+dbt/           projet dbt : staging, marts, tests ; ci/ pour l'exécution sur DuckDB
+powerbi/       rapport Power BI (projet .pbip), export PDF, guide et mesures DAX
+docs/images/   captures du rapport
+CHANGELOG.md   historique des mises à jour (phases A, B, C, maintenance)
 ```
 
 ## Démarrage
@@ -248,6 +254,57 @@ Résultat sur GPT-OSS : 75 % de réussite à la première évaluation, 95 % à l
 - Les faits attendus ont été écrits à la main et peuvent contenir des erreurs (un cas corrigé, q06).
 - Données : la table gold n'a pas la provision pour pertes de Capital One (concept XBRL non retenu dans `indicators.yml`).
 
+## Phase C : Snowflake, dbt et Power BI
+
+Les tables gold et les résultats de l'évaluation sont chargés dans un entrepôt Snowflake, transformés et testés par dbt en un modèle d'analyse, puis présentés dans un rapport Power BI. Databricks prépare les données ; Snowflake, dbt et Power BI servent l'analyse.
+
+```
+Sauvegarde Parquet des tables Databricks (12 décembre 2026)
+   │  scripts/load_snowflake.py   — utilisateur technique FINREQUEST_SVC, connexion par clé
+   ▼
+FINREQUEST.RAW        5 tables brutes (indicateurs, contrôles, évaluation de l'agent)
+   │  dbt : staging   — vues : types explicites, noms, unités normalisées
+   ▼
+FINREQUEST.STAGING
+   │  dbt : marts     — tables : modèle en étoile, ratios financiers, résumé de l'évaluation
+   ▼
+FINREQUEST.MARTS      dim_company, dim_fiscal_year, dim_indicator, fct_annual_indicators,
+   │                  mart_company_year, mart_financial_ratios, mart_agent_evaluation
+   │  utilisateur FINREQUEST_BI, lecture seule, connexion par clé
+   ▼
+Power BI              3 pages, 13 mesures DAX (powerbi/)
+```
+
+**Sécurité.** Aucun mot de passe : les programmes se connectent avec des utilisateurs techniques (`TYPE = SERVICE`) et une paire de clés, la clé privée chiffrée restant hors du dépôt (`~/.snowflake/`). Power BI utilise un rôle en **lecture seule** sur les seules tables d'analyse. Un moniteur de ressources plafonne la consommation à 20 crédits par mois. Les objets sont créés par des scripts SQL versionnés (`snowflake/`).
+
+**dbt.** Les vues de staging donnent à chaque colonne son type ; les marts organisent les données en **modèle en étoile** (dimensions entreprise, exercice, indicateur ; faits) et calculent les **ratios** une seule fois : ROE et ROA sur les capitaux propres et l'actif moyens de l'exercice, capitaux propres sur actif, croissance, taux de distribution, et des ratios propres aux banques et aux assureurs. Les **38 tests** (clés, valeurs permises, liens, 30 entreprises, identité comptable, évaluation finale complète, bornes de vraisemblance) s'exécutent avant la publication : un échec bloque les tables qui en dépendent. Le job `dbt` de la CI exécute tout le projet sur une base DuckDB d'exemple, sans Snowflake ni secret.
+
+**Ce que les tests ont trouvé.** Le premier `dbt build` sur Snowflake a levé deux avertissements, tous deux instructifs :
+- **devises** : Chubb, domiciliée en Suisse, a déclaré six dividendes en francs suisses, et Travelers deux bénéfices par action avec l'unité « sans dimension ». Les unités sont normalisées dans le staging ; les montants en francs restent dans la table de faits mais n'entrent pas dans les colonnes en dollars ;
+- **AIG en 2008** : un ROE d'environ -120 % (perte de 99,3 G$), vérifié et déclaré comme exception connue du test de bornes.
+
+**Le rapport Power BI.** Trois pages, connectées en mode Import :
+
+| Page | Contenu |
+|---|---|
+| Vue d'ensemble | Filtres secteur et exercice ; entreprises, ROE médian, identité comptable, valeurs signalées ; ROE médian par secteur de 2007 à 2025 (la crise de 2008 ressort pour les banques : environ 17 % en 2007, 4 % en 2008) ; classement des entreprises |
+| Une entreprise | Profil, actif et résultat net dans le temps, ratios par exercice, valeurs signalées par la couche gold (pour JPMorgan : dividende réduit en 2009, libération de réserves en 2013, des événements réels) |
+| Agent IA | Taux de réussite de l'évaluation finale par modèle (95 % et 79 %, les mêmes chiffres qu'à la source) et par catégorie de question ; temps par réponse |
+
+![Vue d'ensemble](docs/images/powerbi_vue_ensemble.png)
+
+![Une entreprise : AIG](docs/images/powerbi_entreprise.png)
+
+![Agent IA](docs/images/powerbi_agent_ia.png)
+
+Le rapport complet est aussi disponible en PDF : [`powerbi/finrequest.pdf`](powerbi/finrequest.pdf). Le guide de construction et les mesures DAX sont dans [`powerbi/`](powerbi/README.md).
+
+**Limites.**
+- Les données de Snowflake sont celles de la sauvegarde du 12 décembre 2026 ; la chaîne Databricks → Snowflake → dbt → Power BI est encore lancée à la main (son automatisation est l'objet de la phase suivante).
+- Le rapport n'est pas publié en ligne (le service Power BI demande un compte professionnel) : le projet `.pbip`, le PDF et les captures en tiennent lieu. Après la fin de l'essai Snowflake, il ne peut plus être actualisé.
+- Les temps de réponse affichés pour l'évaluation finale sont ceux d'une exécution parallèle (4 questions à la fois) ; en exécution séquentielle, ils étaient de 7 s pour GPT-OSS et de 17 s pour Llama.
+- Pas de conversion de change : le taux de distribution de Chubb est vide pour les années de dividendes en francs suisses.
+
 ## Prochaines étapes
 
 - [x] Phase A : chiffres XBRL, couches bronze, silver et gold, job décrit en code
@@ -258,8 +315,7 @@ Résultat sur GPT-OSS : 75 % de réussite à la première évaluation, 95 % à l
   - notebooks 04 à 07 dans le job `databricks.yml` ;
   - passage à Databricks AI Search (nouveau nom de Vector Search) et à `databricks-openai` ;
   - qualité de la recherche mesurée séparément (recall@k sur des passages étiquetés).
-- [ ] Entrepôt Snowflake et modèles dbt
-- [ ] Tableau de bord Power BI
+- [x] Phase C : entrepôt Snowflake, modèles et tests dbt, rapport Power BI
 - [ ] Azure Data Factory, Terraform et déploiement continu (GitHub Actions)
 - [ ] Extraction des mêmes indicateurs depuis les PDF des 10-K avec le LLM de FinRAG, et comparaison PDF / XBRL (taux d'exactitude par indicateur)
 

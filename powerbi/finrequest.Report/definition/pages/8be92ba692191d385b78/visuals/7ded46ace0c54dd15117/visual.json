@@ -1,0 +1,36 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "7ded46ace0c54dd15117",
+  "position": {
+    "x": 1065,
+    "y": 457.5,
+    "z": 5000,
+    "height": 290,
+    "width": 550,
+    "tabOrder": 5000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "En exécution séquentielle (évaluation du 11 décembre, 17 h 57) : 7 s pour GPT-OSS contre 17 s pour Llama. L'évaluation finale a été lancée en parallèle (4 questions à la fois) : les temps incluent l'attente auprès du service des modèles.",
+                    "textStyle": {
+                      "fontSize": "18pt"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

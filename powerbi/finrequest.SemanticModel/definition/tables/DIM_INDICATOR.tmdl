@@ -1,0 +1,82 @@
+table DIM_INDICATOR
+	lineageTag: 5ca25f32-3ad1-404a-bf7a-527ed276b67e
+
+	column INDICATOR_ID
+		dataType: string
+		lineageTag: fa493580-f075-47d0-9de1-918b73872798
+		summarizeBy: none
+		sourceColumn: INDICATOR_ID
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column INDICATOR_NAME
+		dataType: string
+		lineageTag: 0a4926ff-ad81-4b35-b168-e2568eaf9edb
+		summarizeBy: none
+		sourceColumn: INDICATOR_NAME
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column UNIT
+		dataType: string
+		lineageTag: 445f9c45-ac09-4a9b-a4af-48f29902d654
+		summarizeBy: none
+		sourceColumn: UNIT
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column OBSERVATIONS
+		dataType: double
+		lineageTag: daef1b0f-3c7b-498c-a86b-9a4a6ffa8cea
+		summarizeBy: none
+		sourceColumn: OBSERVATIONS
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column COVERAGE_SCOPE
+		dataType: string
+		lineageTag: a167026d-a7c4-4551-9eb2-ffac50496c45
+		summarizeBy: none
+		sourceColumn: COVERAGE_SCOPE
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column COVERAGE
+		dataType: double
+		lineageTag: e8702eea-289d-4d32-962c-aff372df4005
+		summarizeBy: none
+		sourceColumn: COVERAGE
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition DIM_INDICATOR = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    DIM_INDICATOR_Table = MARTS_Schema{[Name="DIM_INDICATOR",Kind="Table"]}[Data]
+				in
+				    DIM_INDICATOR_Table
+
+	changedProperty = IsHidden
+
+	annotation PBI_ResultType = Table
+

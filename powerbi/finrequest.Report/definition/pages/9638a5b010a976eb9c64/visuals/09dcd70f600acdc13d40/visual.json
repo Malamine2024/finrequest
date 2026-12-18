@@ -1,0 +1,264 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "09dcd70f600acdc13d40",
+  "position": {
+    "x": 47.61904761904762,
+    "y": 361.90476190476193,
+    "z": 2002,
+    "height": 280.95238095238096,
+    "width": 752.38095238095241,
+    "tabOrder": 2002
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DIM_FISCAL_YEAR"
+                    }
+                  },
+                  "Property": "FISCAL_YEAR"
+                }
+              },
+              "queryRef": "DIM_FISCAL_YEAR.FISCAL_YEAR",
+              "nativeQueryRef": "Exercice",
+              "displayName": "Exercice"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DIM_INDICATOR"
+                    }
+                  },
+                  "Property": "INDICATOR_NAME"
+                }
+              },
+              "queryRef": "DIM_INDICATOR.INDICATOR_NAME",
+              "nativeQueryRef": "Indicateur",
+              "displayName": "Indicateur"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "FCT_ANNUAL_INDICATORS"
+                    }
+                  },
+                  "Property": "VALUE"
+                }
+              },
+              "queryRef": "Sum(FCT_ANNUAL_INDICATORS.VALUE)",
+              "nativeQueryRef": "Valeur (USD)",
+              "displayName": "Valeur (USD)"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "FCT_ANNUAL_INDICATORS"
+                    }
+                  },
+                  "Property": "FLAG_REASON"
+                }
+              },
+              "queryRef": "FCT_ANNUAL_INDICATORS.FLAG_REASON",
+              "nativeQueryRef": "Raison",
+              "displayName": "Raison"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "FCT_ANNUAL_INDICATORS"
+                  }
+                },
+                "Property": "FLAG_REASON"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ]
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Valeurs signalées par la couche gold'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "284248e592491e73d9dd",
+        "ordinal": 0,
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DIM_FISCAL_YEAR"
+              }
+            },
+            "Property": "FISCAL_YEAR"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "b96579c30661e7c5b0b4",
+        "ordinal": 1,
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "FCT_ANNUAL_INDICATORS"
+              }
+            },
+            "Property": "IS_FLAGGED"
+          }
+        },
+        "type": "Categorical",
+        "filter": {
+          "Version": 2,
+          "From": [
+            {
+              "Name": "f",
+              "Entity": "FCT_ANNUAL_INDICATORS",
+              "Type": 0
+            }
+          ],
+          "Where": [
+            {
+              "Condition": {
+                "In": {
+                  "Expressions": [
+                    {
+                      "Column": {
+                        "Expression": {
+                          "SourceRef": {
+                            "Source": "f"
+                          }
+                        },
+                        "Property": "IS_FLAGGED"
+                      }
+                    }
+                  ],
+                  "Values": [
+                    [
+                      {
+                        "Literal": {
+                          "Value": "true"
+                        }
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "howCreated": "User"
+      },
+      {
+        "name": "85336a5bbb0430a44a10",
+        "ordinal": 2,
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "FCT_ANNUAL_INDICATORS"
+              }
+            },
+            "Property": "FLAG_REASON"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "20b9557b054ecbe8e19e",
+        "ordinal": 3,
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DIM_INDICATOR"
+              }
+            },
+            "Property": "INDICATOR_NAME"
+          }
+        },
+        "type": "Categorical",
+        "isLockedInViewMode": true
+      },
+      {
+        "name": "80d20aed54d1e7979098",
+        "ordinal": 4,
+        "field": {
+          "Aggregation": {
+            "Expression": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "FCT_ANNUAL_INDICATORS"
+                  }
+                },
+                "Property": "VALUE"
+              }
+            },
+            "Function": 0
+          }
+        },
+        "type": "Advanced",
+        "howCreated": "User"
+      },
+      {
+        "name": "63182491c048138920dd",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "FCT_ANNUAL_INDICATORS"
+              }
+            },
+            "Property": "VALUE"
+          }
+        },
+        "type": "Advanced"
+      }
+    ],
+    "filterSortOrder": "Custom"
+  }
+}

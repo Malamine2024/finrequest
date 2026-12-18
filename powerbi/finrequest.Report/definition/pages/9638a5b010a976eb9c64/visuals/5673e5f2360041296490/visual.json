@@ -1,0 +1,162 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "5673e5f2360041296490",
+  "position": {
+    "x": 47.61904761904762,
+    "y": 259.52380952380952,
+    "z": 1000,
+    "height": 80.952380952380949,
+    "width": 1028.5714285714287,
+    "tabOrder": 1000
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Aggregation": {
+                  "Expression": {
+                    "Column": {
+                      "Expression": {
+                        "SourceRef": {
+                          "Entity": "DIM_COMPANY"
+                        }
+                      },
+                      "Property": "TICKER"
+                    }
+                  },
+                  "Function": 3
+                }
+              },
+              "queryRef": "Min(DIM_COMPANY.TICKER)",
+              "nativeQueryRef": "Ticker",
+              "displayName": "Ticker"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DIM_COMPANY"
+                    }
+                  },
+                  "Property": "Premier exercice"
+                }
+              },
+              "queryRef": "DIM_COMPANY.Premier exercice",
+              "nativeQueryRef": "Premier exercice"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DIM_COMPANY"
+                    }
+                  },
+                  "Property": "Dernier exercice"
+                }
+              },
+              "queryRef": "DIM_COMPANY.Dernier exercice",
+              "nativeQueryRef": "Dernier exercice"
+            },
+            {
+              "field": {
+                "Aggregation": {
+                  "Expression": {
+                    "Column": {
+                      "Expression": {
+                        "SourceRef": {
+                          "Entity": "DIM_COMPANY"
+                        }
+                      },
+                      "Property": "SECTOR"
+                    }
+                  },
+                  "Function": 3
+                }
+              },
+              "queryRef": "Min(DIM_COMPANY.SECTOR)",
+              "nativeQueryRef": "Secteur",
+              "displayName": "Secteur"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "a9b7e7c8c42d5423ee5c",
+        "field": {
+          "Aggregation": {
+            "Expression": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "DIM_COMPANY"
+                  }
+                },
+                "Property": "TICKER"
+              }
+            },
+            "Function": 3
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "229820d26ceb0717d560",
+        "field": {
+          "Aggregation": {
+            "Expression": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "DIM_COMPANY"
+                  }
+                },
+                "Property": "SECTOR"
+              }
+            },
+            "Function": 3
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "e79e806ac337c23a46d3",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DIM_COMPANY"
+              }
+            },
+            "Property": "Premier exercice"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "982000beed11d07a0e8e",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DIM_COMPANY"
+              }
+            },
+            "Property": "Dernier exercice"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}

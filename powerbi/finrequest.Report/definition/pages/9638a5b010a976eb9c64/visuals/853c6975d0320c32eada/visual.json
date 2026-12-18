@@ -1,0 +1,213 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "853c6975d0320c32eada",
+  "position": {
+    "x": 1045.2380952380952,
+    "y": 659.52380952380952,
+    "z": 2001,
+    "height": 402.38095238095241,
+    "width": 845.2380952380953,
+    "tabOrder": 2001
+  },
+  "visual": {
+    "visualType": "pivotTable",
+    "query": {
+      "queryState": {
+        "Rows": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DIM_FISCAL_YEAR"
+                    }
+                  },
+                  "Property": "FISCAL_YEAR"
+                }
+              },
+              "queryRef": "DIM_FISCAL_YEAR.FISCAL_YEAR",
+              "nativeQueryRef": "Exercice",
+              "active": true,
+              "displayName": "Exercice"
+            }
+          ]
+        },
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "MART_FINANCIAL_RATIOS"
+                    }
+                  },
+                  "Property": "ROE médian"
+                }
+              },
+              "queryRef": "MART_FINANCIAL_RATIOS.ROE médian",
+              "nativeQueryRef": "ROE médian"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "MART_FINANCIAL_RATIOS"
+                    }
+                  },
+                  "Property": "ROA médian"
+                }
+              },
+              "queryRef": "MART_FINANCIAL_RATIOS.ROA médian",
+              "nativeQueryRef": "ROA médian"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "MART_FINANCIAL_RATIOS"
+                    }
+                  },
+                  "Property": "Fonds propres / actif"
+                }
+              },
+              "queryRef": "MART_FINANCIAL_RATIOS.Fonds propres / actif",
+              "nativeQueryRef": "Fonds propres / actif"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "MART_FINANCIAL_RATIOS"
+                    }
+                  },
+                  "Property": "Taux de distribution médian"
+                }
+              },
+              "queryRef": "MART_FINANCIAL_RATIOS.Taux de distribution médian",
+              "nativeQueryRef": "Taux de distribution médian"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "DIM_FISCAL_YEAR"
+                  }
+                },
+                "Property": "FISCAL_YEAR"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ]
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Ratios financiers par exercice'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "a0c7bcacc0a5b0bbc4a4",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DIM_FISCAL_YEAR"
+              }
+            },
+            "Property": "FISCAL_YEAR"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "91346ee55c4eaaadad0b",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "MART_FINANCIAL_RATIOS"
+              }
+            },
+            "Property": "ROE médian"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "e0ea76f7a0ad5717c2ca",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "MART_FINANCIAL_RATIOS"
+              }
+            },
+            "Property": "ROA médian"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "6d79a01a6cd55c105508",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "MART_FINANCIAL_RATIOS"
+              }
+            },
+            "Property": "Fonds propres / actif"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "99960e76e092a0be0a49",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "MART_FINANCIAL_RATIOS"
+              }
+            },
+            "Property": "Taux de distribution médian"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}

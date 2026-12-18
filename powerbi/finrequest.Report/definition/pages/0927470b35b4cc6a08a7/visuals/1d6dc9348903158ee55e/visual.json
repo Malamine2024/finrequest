@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "1d6dc9348903158ee55e",
+  "position": {
+    "x": 10,
+    "y": 152.5,
+    "z": 2000,
+    "height": 147.5,
+    "width": 140,
+    "tabOrder": 2000
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "MART_COMPANY_YEAR"
+                    }
+                  },
+                  "Property": "Entreprises"
+                }
+              },
+              "queryRef": "MART_COMPANY_YEAR.Entreprises",
+              "nativeQueryRef": "Entreprises"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

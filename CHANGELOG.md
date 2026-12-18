@@ -6,6 +6,13 @@ Les commits de la phase B ne portent un numéro (B8, B9…) qu'à partir de l'ag
 
 ## Phase C : Snowflake et dbt
 
+### C5.2 : rapport Power BI et documentation de la phase C (18 décembre 2026)
+
+- `powerbi/` : rapport Power BI au format projet (`finrequest.pbip`, modèle sémantique en TMDL), 3 pages (vue d'ensemble, une entreprise, agent IA), 13 mesures DAX et 2 mesures d'affichage (`Premier exercice`, `Dernier exercice`), export PDF.
+- `docs/images/` : captures des 3 pages.
+- README : section « Phase C : Snowflake, dbt et Power BI » (chaîne, sécurité, dbt, ce que les tests ont trouvé, rapport, limites), résumé « En bref », tableau d'état, structure et prochaines étapes mis à jour.
+- Contrôle de bout en bout : le rapport retrouve les taux de réussite de l'évaluation finale (95 % et 79 %) calculés dans Databricks.
+
 ### C5.1 : préparation du rapport Power BI (16 décembre 2026)
 
 - `snowflake/bi_user.sql` : rôle `FINREQUEST_BI_ROLE` et utilisateur `FINREQUEST_BI` en lecture seule sur `MARTS` (droits futurs inclus, car dbt recrée les tables), même clé que `FINREQUEST_SVC`.

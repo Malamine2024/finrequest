@@ -1,0 +1,52 @@
+table DIM_FISCAL_YEAR
+	lineageTag: f3382d59-a137-40a1-adaa-aa9fc7951fa1
+
+	column FISCAL_YEAR
+		dataType: double
+		formatString: 0
+		lineageTag: ee1ce5b2-a7e6-412f-8f23-502a4441ccb6
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR
+
+		annotation SummarizationSetBy = Automatic
+
+	column FISCAL_YEAR_LABEL
+		dataType: string
+		lineageTag: f61efb08-0271-497f-ae5f-30ea48477968
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR_LABEL
+
+		annotation SummarizationSetBy = Automatic
+
+	column IS_LATEST_YEAR
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 16bcf6e2-d822-461c-a7b7-7d641658f0a2
+		summarizeBy: none
+		sourceColumn: IS_LATEST_YEAR
+
+		annotation SummarizationSetBy = Automatic
+
+	column COMPANIES_REPORTING
+		dataType: double
+		lineageTag: c8c53d55-2657-4f90-9a3c-14d09a9c5065
+		summarizeBy: sum
+		sourceColumn: COMPANIES_REPORTING
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition DIM_FISCAL_YEAR = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    DIM_FISCAL_YEAR_Table = MARTS_Schema{[Name="DIM_FISCAL_YEAR",Kind="Table"]}[Data]
+				in
+				    DIM_FISCAL_YEAR_Table
+
+	annotation PBI_ResultType = Table
+

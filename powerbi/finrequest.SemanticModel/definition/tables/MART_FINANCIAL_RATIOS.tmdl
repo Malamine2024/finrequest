@@ -1,0 +1,172 @@
+table MART_FINANCIAL_RATIOS
+	lineageTag: 32dc6221-1726-49ca-a699-b9cc22bcbbf2
+
+	measure 'ROE médian' = MEDIAN ( MART_FINANCIAL_RATIOS[ROE] )
+		formatString: 0.0\ %;-0.0\ %;0.0\ %
+		lineageTag: 34b57703-d8b7-41ab-92e7-3470a7c6a5ed
+
+	measure 'ROA médian' = MEDIAN ( MART_FINANCIAL_RATIOS[ROA] )
+		formatString: 0.00\ %;-0.00\ %;0.00\ %
+		lineageTag: 728a8409-9ee8-4be0-8aac-9f0f2356bc15
+
+	measure 'Fonds propres / actif' = MEDIAN ( MART_FINANCIAL_RATIOS[EQUITY_TO_ASSETS] )
+		formatString: 0.0\ %;-0.0\ %;0.0\ %
+		lineageTag: ec5aaddd-5edf-45be-a8c9-bbcd4a505605
+
+	measure 'Taux de distribution médian' = MEDIAN ( MART_FINANCIAL_RATIOS[PAYOUT_RATIO] )
+		formatString: 0\ %;-0\ %;0\ %
+		lineageTag: 728774a5-3dec-4369-8da3-9b7132852c3d
+
+	column TICKER
+		dataType: string
+		lineageTag: adbbb389-8561-4970-85a2-745aae8dafd8
+		summarizeBy: none
+		sourceColumn: TICKER
+
+		annotation SummarizationSetBy = Automatic
+
+	column ENTITY_NAME
+		dataType: string
+		isHidden
+		lineageTag: 8c54fead-6440-48cc-948a-3f618bc5d104
+		summarizeBy: none
+		sourceColumn: ENTITY_NAME
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column SECTOR
+		dataType: string
+		lineageTag: 66a95f17-b062-4a55-a767-80ad8f43e997
+		summarizeBy: none
+		sourceColumn: SECTOR
+
+		annotation SummarizationSetBy = Automatic
+
+	column FISCAL_YEAR
+		dataType: double
+		isHidden
+		lineageTag: 63f25ebc-2d9e-4cf3-a722-3c3a06aa8519
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column ROE
+		dataType: double
+		lineageTag: d8760076-ac0b-4dae-b2ea-9546d9a33209
+		summarizeBy: sum
+		sourceColumn: ROE
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column ROA
+		dataType: double
+		lineageTag: efbf5fda-90af-4077-a4c3-b3c5644f43fc
+		summarizeBy: sum
+		sourceColumn: ROA
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column EQUITY_TO_ASSETS
+		dataType: double
+		lineageTag: 2670cde1-66e4-427b-b80a-47b59fb2734a
+		summarizeBy: sum
+		sourceColumn: EQUITY_TO_ASSETS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column NET_INCOME_GROWTH
+		dataType: double
+		lineageTag: c724fdc9-f183-40b5-8c9f-8c4affbb65d0
+		summarizeBy: sum
+		sourceColumn: NET_INCOME_GROWTH
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column REVENUE_GROWTH
+		dataType: double
+		lineageTag: 6601178e-60ea-40b8-84ed-007b69490d89
+		summarizeBy: sum
+		sourceColumn: REVENUE_GROWTH
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column PAYOUT_RATIO
+		dataType: double
+		lineageTag: 1ee70b30-8afe-4f64-8160-3594248a7f72
+		summarizeBy: sum
+		sourceColumn: PAYOUT_RATIO
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column NET_INTEREST_INCOME_TO_ASSETS
+		dataType: double
+		lineageTag: c0a6d8ad-b802-4daf-bb4e-147db2daf38a
+		summarizeBy: sum
+		sourceColumn: NET_INTEREST_INCOME_TO_ASSETS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column PROVISION_TO_NET_INTEREST_INCOME
+		dataType: double
+		lineageTag: ffc5ab0c-5fa8-4051-9ba5-ced51289c013
+		summarizeBy: sum
+		sourceColumn: PROVISION_TO_NET_INTEREST_INCOME
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column DEPOSITS_TO_LIABILITIES
+		dataType: double
+		lineageTag: 9c4a9ddc-69e8-4239-af81-88f8e730af4a
+		summarizeBy: sum
+		sourceColumn: DEPOSITS_TO_LIABILITIES
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column NET_INCOME_TO_PREMIUMS
+		dataType: double
+		lineageTag: 897df272-de32-4411-b662-24793095975f
+		summarizeBy: sum
+		sourceColumn: NET_INCOME_TO_PREMIUMS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition MART_FINANCIAL_RATIOS = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    MART_FINANCIAL_RATIOS_Table = MARTS_Schema{[Name="MART_FINANCIAL_RATIOS",Kind="Table"]}[Data]
+				in
+				    MART_FINANCIAL_RATIOS_Table
+
+	annotation PBI_ResultType = Table
+

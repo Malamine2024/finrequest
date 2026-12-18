@@ -1,0 +1,43 @@
+relationship 89155a31-b821-4bf8-a0cb-0682b2d2858c
+	joinOnDateBehavior: datePartOnly
+	fromColumn: FCT_ANNUAL_INDICATORS.FISCAL_YEAR_END
+	toColumn: LocalDateTable_a930f5a0-865c-47ad-99dd-e832be710202.Date
+
+relationship 07b08746-3751-4418-b059-3c5ff5f3f3b0
+	joinOnDateBehavior: datePartOnly
+	fromColumn: FCT_ANNUAL_INDICATORS.FILED
+	toColumn: LocalDateTable_c3ff0396-c7ba-481e-8d70-bafb63a9cfcf.Date
+
+relationship b693f719-458f-4f52-b6e3-bc21278cd692
+	joinOnDateBehavior: datePartOnly
+	fromColumn: MART_COMPANY_YEAR.FISCAL_YEAR_END
+	toColumn: LocalDateTable_a5453d20-ec38-46ca-b8ea-300a8cc39c8b.Date
+
+relationship AutoDetected_be88c2c1-c102-4c79-a9e0-44f324b31bef
+	fromColumn: FCT_ANNUAL_INDICATORS.TICKER
+	toColumn: DIM_COMPANY.TICKER
+
+relationship AutoDetected_06b2b9d4-4a15-4cef-a4b9-18d4f8c1beac
+	fromColumn: MART_COMPANY_YEAR.TICKER
+	toColumn: DIM_COMPANY.TICKER
+
+relationship AutoDetected_e1f458a3-67da-4304-af07-55b56c3f27a3
+	fromColumn: MART_FINANCIAL_RATIOS.TICKER
+	toColumn: DIM_COMPANY.TICKER
+
+relationship AutoDetected_88f4abaf-474a-459a-adb1-e820f277f4ef
+	fromColumn: FCT_ANNUAL_INDICATORS.FISCAL_YEAR
+	toColumn: DIM_FISCAL_YEAR.FISCAL_YEAR
+
+relationship AutoDetected_57603af1-5b3f-4962-a012-5ae41535592a
+	fromColumn: MART_COMPANY_YEAR.FISCAL_YEAR
+	toColumn: DIM_FISCAL_YEAR.FISCAL_YEAR
+
+relationship AutoDetected_d014e0b0-0708-4c62-a9bf-52b87710d8af
+	fromColumn: MART_FINANCIAL_RATIOS.FISCAL_YEAR
+	toColumn: DIM_FISCAL_YEAR.FISCAL_YEAR
+
+relationship AutoDetected_9261a109-a9f2-475e-b2fb-bb23b43a2320
+	fromColumn: FCT_ANNUAL_INDICATORS.INDICATOR_ID
+	toColumn: DIM_INDICATOR.INDICATOR_ID
+

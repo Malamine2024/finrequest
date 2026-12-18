@@ -1,0 +1,157 @@
+table FCT_ANNUAL_INDICATORS
+	lineageTag: 75fe838a-467f-431b-8387-c8bdf732a6e8
+
+	measure 'Valeurs signalées' = CALCULATE ( COUNTROWS ( FCT_ANNUAL_INDICATORS ), FCT_ANNUAL_INDICATORS[IS_FLAGGED] = TRUE () )
+		formatString: 0
+		lineageTag: 7abb66a0-423a-45b6-89b1-60dbcce4b3ee
+
+	column TICKER
+		dataType: string
+		isHidden
+		lineageTag: 4dfebe74-c38d-4905-8f99-013d6bc9d951
+		summarizeBy: none
+		sourceColumn: TICKER
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column FISCAL_YEAR
+		dataType: double
+		isHidden
+		lineageTag: e20f56c8-d539-411f-a35b-8838753cb615
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column INDICATOR_ID
+		dataType: string
+		isHidden
+		lineageTag: fcab0fbe-fd10-42b4-8256-4f9b2ad112fa
+		summarizeBy: none
+		sourceColumn: INDICATOR_ID
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column FISCAL_YEAR_END
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: f1cc05c4-52a5-4bd9-87e6-87d9f5e83f96
+		summarizeBy: none
+		sourceColumn: FISCAL_YEAR_END
+
+		variation Variation
+			isDefault
+			relationship: 89155a31-b821-4bf8-a0cb-0682b2d2858c
+			defaultHierarchy: LocalDateTable_a930f5a0-865c-47ad-99dd-e832be710202.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column VALUE
+		dataType: double
+		lineageTag: ebf57212-180b-475c-8949-432192274ba8
+		summarizeBy: sum
+		sourceColumn: VALUE
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column UNIT
+		dataType: string
+		lineageTag: 96c36bec-7539-46cb-b35e-304929dd14d0
+		summarizeBy: none
+		sourceColumn: UNIT
+
+		annotation SummarizationSetBy = Automatic
+
+	column CONCEPT_USED
+		dataType: string
+		lineageTag: bbdb4286-bff6-493d-965b-4f7c4f6c1a83
+		summarizeBy: none
+		sourceColumn: CONCEPT_USED
+
+		annotation SummarizationSetBy = Automatic
+
+	column CONCEPT_RANK
+		dataType: double
+		lineageTag: 490e6222-e173-4b78-afd2-c0f38c14b248
+		summarizeBy: sum
+		sourceColumn: CONCEPT_RANK
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column CONCEPT_FALLBACK
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: efd8472d-7a1b-44ef-8486-3b6a4789a6e6
+		summarizeBy: none
+		sourceColumn: CONCEPT_FALLBACK
+
+		annotation SummarizationSetBy = Automatic
+
+	column ACCESSION
+		dataType: string
+		lineageTag: 6283dff9-fb4a-420e-925e-b4c9f7dab58d
+		summarizeBy: none
+		sourceColumn: ACCESSION
+
+		annotation SummarizationSetBy = Automatic
+
+	column FILED
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: b0240f39-ae54-456a-889e-c7cc472db252
+		summarizeBy: none
+		sourceColumn: FILED
+
+		variation Variation
+			isDefault
+			relationship: 07b08746-3751-4418-b059-3c5ff5f3f3b0
+			defaultHierarchy: LocalDateTable_c3ff0396-c7ba-481e-8d70-bafb63a9cfcf.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column IS_FLAGGED
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: f90b33d3-4fb1-485e-971a-327be1f89c31
+		summarizeBy: none
+		sourceColumn: IS_FLAGGED
+
+		annotation SummarizationSetBy = Automatic
+
+	column FLAG_REASON
+		dataType: string
+		lineageTag: 467bed7a-4444-4b18-ba4e-ab1921dd464a
+		summarizeBy: none
+		sourceColumn: FLAG_REASON
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FCT_ANNUAL_INDICATORS = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    FCT_ANNUAL_INDICATORS_Table = MARTS_Schema{[Name="FCT_ANNUAL_INDICATORS",Kind="Table"]}[Data]
+				in
+				    FCT_ANNUAL_INDICATORS_Table
+
+	annotation PBI_ResultType = Table
+

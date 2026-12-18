@@ -1,0 +1,86 @@
+table DIM_COMPANY
+	lineageTag: ee1ebf74-d12a-4fc4-a3fd-c7f157fd11e2
+
+	measure 'Premier exercice' = FORMAT ( MAX ( DIM_COMPANY[FIRST_FISCAL_YEAR] ), "0" )
+		lineageTag: fedd58c7-4350-4928-a476-adc431ab4209
+
+	measure 'Dernier exercice' = FORMAT ( MAX ( DIM_COMPANY[LAST_FISCAL_YEAR] ), "0" )
+		lineageTag: d11f354f-91cf-4c9d-aa26-b8e6d5eda9c6
+
+	column TICKER
+		dataType: string
+		lineageTag: 3a957322-b029-441b-bece-a063afbae559
+		summarizeBy: none
+		sourceColumn: TICKER
+
+		annotation SummarizationSetBy = Automatic
+
+	column CIK
+		dataType: double
+		lineageTag: 611c62c3-15af-42c2-a003-87cd15c1b216
+		summarizeBy: none
+		sourceColumn: CIK
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column ENTITY_NAME
+		dataType: string
+		lineageTag: dc0b018e-0005-46ec-a525-e20d63da8a74
+		summarizeBy: none
+		sourceColumn: ENTITY_NAME
+
+		annotation SummarizationSetBy = Automatic
+
+	column SECTOR
+		dataType: string
+		lineageTag: a1b487b3-5163-4a9f-9215-7733f1139e49
+		summarizeBy: none
+		sourceColumn: SECTOR
+
+		annotation SummarizationSetBy = Automatic
+
+	column FIRST_FISCAL_YEAR
+		dataType: double
+		lineageTag: 4a33d00c-e1a4-446c-8d74-de56f9af2ef8
+		summarizeBy: none
+		sourceColumn: FIRST_FISCAL_YEAR
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column LAST_FISCAL_YEAR
+		dataType: double
+		lineageTag: ff8f47e4-c72b-40c4-8f87-e78b81f75685
+		summarizeBy: none
+		sourceColumn: LAST_FISCAL_YEAR
+
+		annotation SummarizationSetBy = User
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column FISCAL_YEARS
+		dataType: double
+		lineageTag: 95616040-98b7-4b72-a0af-dc4c716c7a6c
+		summarizeBy: sum
+		sourceColumn: FISCAL_YEARS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition DIM_COMPANY = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    DIM_COMPANY_Table = MARTS_Schema{[Name="DIM_COMPANY",Kind="Table"]}[Data]
+				in
+				    DIM_COMPANY_Table
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,127 @@
+table MART_AGENT_EVALUATION
+	lineageTag: fb935990-dd95-4009-b69c-94d00555a41e
+
+	measure Réponses = SUM ( MART_AGENT_EVALUATION[REPONSES] )
+		lineageTag: 39bae70b-178e-460a-8756-e5a680431414
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Réussites = SUM ( MART_AGENT_EVALUATION[REUSSITES] )
+		lineageTag: 9c6c03db-3746-426b-9301-d755cbced7fe
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Taux de réussite' = DIVIDE ( [Réussites], [Réponses] )
+		formatString: #,0\ %;-#,0\ %;#,0\ %
+		lineageTag: c359a526-047d-4550-bdc6-4f445f90f2fd
+
+	measure 'Temps moyen (s)' = DIVIDE ( SUMX ( MART_AGENT_EVALUATION, MART_AGENT_EVALUATION[SECONDES_MOYENNES] * MART_AGENT_EVALUATION[REPONSES] ), [Réponses] )
+		formatString: 0.0
+		lineageTag: 85851fd3-1b66-4a7b-a1c8-a90b012eeee6
+
+	column EVALUATION_ID
+		dataType: string
+		lineageTag: 73b06f62-194d-46b9-b412-4c0e4a48ecab
+		summarizeBy: none
+		sourceColumn: EVALUATION_ID
+
+		annotation SummarizationSetBy = Automatic
+
+	column IS_FINAL_EVALUATION
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 43f83ee4-60f6-4da2-b208-8d90290e8a87
+		summarizeBy: none
+		sourceColumn: IS_FINAL_EVALUATION
+
+		annotation SummarizationSetBy = Automatic
+
+	column MODELE
+		dataType: string
+		lineageTag: f401de62-9557-43a8-a230-bebd033b0c90
+		summarizeBy: none
+		sourceColumn: MODELE
+
+		annotation SummarizationSetBy = Automatic
+
+	column CATEGORIE
+		dataType: string
+		lineageTag: 1d754ab2-02e5-4f8e-9aaf-55e4969e90f0
+		summarizeBy: none
+		sourceColumn: CATEGORIE
+
+		annotation SummarizationSetBy = Automatic
+
+	column REPONSES
+		dataType: double
+		lineageTag: 918b7474-d5f5-4b1c-a459-0d5d5b5c7b12
+		summarizeBy: sum
+		sourceColumn: REPONSES
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column REUSSITES
+		dataType: double
+		lineageTag: c2dbef26-3f11-4941-b967-d68a3fa18acd
+		summarizeBy: sum
+		sourceColumn: REUSSITES
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column TAUX_REUSSITE
+		dataType: double
+		lineageTag: f8b1b5dc-2f2c-4994-bba0-9ab0bf5dd554
+		summarizeBy: sum
+		sourceColumn: TAUX_REUSSITE
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column ERREURS
+		dataType: double
+		lineageTag: 73f23463-7257-429e-a670-b8b29c29f7e2
+		summarizeBy: sum
+		sourceColumn: ERREURS
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column SECONDES_MOYENNES
+		dataType: double
+		lineageTag: 6cb22865-a02a-4904-8c10-94264835bc84
+		summarizeBy: sum
+		sourceColumn: SECONDES_MOYENNES
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column JUGE_EXACTITUDE_MOYEN
+		dataType: double
+		lineageTag: 91d3aca0-1fb1-4cd2-8221-84dc99d3da60
+		summarizeBy: sum
+		sourceColumn: JUGE_EXACTITUDE_MOYEN
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition MART_AGENT_EVALUATION = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("HWDTLLV-UC16287.snowflakecomputing.com","FINREQUEST_WH",[Implementation="2.0"]),
+				    FINREQUEST_Database = Source{[Name="FINREQUEST",Kind="Database"]}[Data],
+				    MARTS_Schema = FINREQUEST_Database{[Name="MARTS",Kind="Schema"]}[Data],
+				    MART_AGENT_EVALUATION_Table = MARTS_Schema{[Name="MART_AGENT_EVALUATION",Kind="Table"]}[Data]
+				in
+				    MART_AGENT_EVALUATION_Table
+
+	annotation PBI_ResultType = Table
+

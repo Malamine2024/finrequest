@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "finrequest"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "23a59cc2-750e-4af9-801e-28b22010652f"
+  }
+}

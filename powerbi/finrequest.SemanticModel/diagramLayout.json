@@ -1,0 +1,113 @@
+{
+  "version": "1.1.0",
+  "diagrams": [
+    {
+      "ordinal": 0,
+      "scrollPosition": {
+        "x": 0,
+        "y": 0
+      },
+      "nodes": [
+        {
+          "location": {
+            "x": 319.98484532792736,
+            "y": 415.33251924714529
+          },
+          "nodeIndex": "DIM_COMPANY",
+          "nodeLineageTag": "ee1ebf74-d12a-4fc4-a3fd-c7f157fd11e2",
+          "size": {
+            "height": 248,
+            "width": 234
+          },
+          "zIndex": 6
+        },
+        {
+          "location": {
+            "x": 364.70825350807121,
+            "y": 0
+          },
+          "nodeIndex": "DIM_FISCAL_YEAR",
+          "nodeLineageTag": "f3382d59-a137-40a1-adaa-aa9fc7951fa1",
+          "size": {
+            "height": 176,
+            "width": 234
+          },
+          "zIndex": 5
+        },
+        {
+          "location": {
+            "x": 633.94567334121052,
+            "y": 664.60580355297782
+          },
+          "nodeIndex": "DIM_INDICATOR",
+          "nodeLineageTag": "5ca25f32-3ad1-404a-bf7a-527ed276b67e",
+          "size": {
+            "height": 224,
+            "width": 234
+          },
+          "zIndex": 3
+        },
+        {
+          "location": {
+            "x": 626.881806881674,
+            "y": 194.8008462828509
+          },
+          "nodeIndex": "FCT_ANNUAL_INDICATORS",
+          "nodeLineageTag": "75fe838a-467f-431b-8387-c8bdf732a6e8",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 4
+        },
+        {
+          "location": {
+            "x": 1020.8846071739949,
+            "y": 402.72938040007921
+          },
+          "nodeIndex": "MART_AGENT_EVALUATION",
+          "nodeLineageTag": "fb935990-dd95-4009-b69c-94d00555a41e",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 7
+        },
+        {
+          "location": {
+            "x": 51.010131888976844,
+            "y": -50
+          },
+          "nodeIndex": "MART_COMPANY_YEAR",
+          "nodeLineageTag": "e7d04a7f-7054-4d4a-b007-2e5c656e0e92",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 1
+        },
+        {
+          "location": {
+            "x": 50,
+            "y": 584.64384768821742
+          },
+          "nodeIndex": "MART_FINANCIAL_RATIOS",
+          "nodeLineageTag": "32dc6221-1726-49ca-a699-b9cc22bcbbf2",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 2
+        }
+      ],
+      "name": "All tables",
+      "zoomValue": 50.346892102823141,
+      "pinKeyFieldsToTop": false,
+      "showExtraHeaderInfo": false,
+      "hideKeyFieldsWhenCollapsed": false,
+      "tablesLocked": false
+    }
+  ],
+  "selectedDiagram": "All tables",
+  "defaultDiagram": "All tables"
+}

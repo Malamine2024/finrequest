@@ -1,0 +1,37 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "fcc5dde3002b3a05608c",
+  "position": {
+    "x": 260,
+    "y": 0,
+    "z": 8000,
+    "height": 150,
+    "width": 1317.5,
+    "tabOrder": 8000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Banques et assureurs américains : rentabilité et qualité des données (2006-2025)",
+                    "textStyle": {
+                      "fontFamily": "Constantia",
+                      "fontSize": "28pt"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "0490ac0adb0ce34826dc",
+  "position": {
+    "x": 397.5,
+    "y": 150,
+    "z": 5000,
+    "height": 147.5,
+    "width": 155,
+    "tabOrder": 5000
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "FCT_ANNUAL_INDICATORS"
+                    }
+                  },
+                  "Property": "Valeurs signalées"
+                }
+              },
+              "queryRef": "FCT_ANNUAL_INDICATORS.Valeurs signalées",
+              "nativeQueryRef": "Valeurs signalées"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

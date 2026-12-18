@@ -1,0 +1,29 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: fr-FR
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 1
+
+annotation PBI_QueryOrder = ["DIM_COMPANY","DIM_FISCAL_YEAR","DIM_INDICATOR","FCT_ANNUAL_INDICATORS","MART_AGENT_EVALUATION","MART_COMPANY_YEAR","MART_FINANCIAL_RATIOS"]
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table DIM_COMPANY
+ref table DIM_FISCAL_YEAR
+ref table DIM_INDICATOR
+ref table FCT_ANNUAL_INDICATORS
+ref table DateTableTemplate_0c86ae74-4f66-485f-aca4-0f0bc0a0d03f
+ref table LocalDateTable_a930f5a0-865c-47ad-99dd-e832be710202
+ref table LocalDateTable_c3ff0396-c7ba-481e-8d70-bafb63a9cfcf
+ref table MART_AGENT_EVALUATION
+ref table MART_COMPANY_YEAR
+ref table LocalDateTable_a5453d20-ec38-46ca-b8ea-300a8cc39c8b
+ref table MART_FINANCIAL_RATIOS
+
+ref cultureInfo en-US
+
